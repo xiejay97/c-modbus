@@ -1,0 +1,64 @@
+---
+# Enabled check rules (prefix with - to disable)
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  cert-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -cert-err58-cpp,
+  -readability-magic-numbers,
+  -readability-function-cognitive-complexity,
+  -misc-include-cleaner,
+  -readability-uppercase-literal-suffix,
+  -readability-identifier-length,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -readability-non-const-parameter
+
+# Disabled on purpose (CLAUDE.md: API-inherent noise is tuned here, never
+# "fixed" by renaming the public API):
+#   -misc-include-cleaner:                 the public headers are umbrella
+#     contracts; .c files include their own public header, which provides
+#     the types — demanding direct <stddef.h> etc. is noise
+#   -readability-uppercase-literal-suffix: project style is lowercase
+#     suffixes (see mb_rtu_t35_us in base.h)
+#   -readability-identifier-length:        short names are part of the API
+#     (m, s, cb, fc, ...) and of hot-path loops
+#   -bugprone-easily-swappable-parameters: same-type adjacent params
+#     (addr/count, unit/fc) are the Modbus wire order — the public
+#     contract fixes the order
+#   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling:
+#     demands Annex K *_s functions; the library targets C11 without
+#     Annex K (embedded/freestanding), and bounds are explicit parameters
+#   -readability-non-const-parameter: public API output params (resp_buf,
+#     exc, buf, ...) are non-const by contract; stub definitions trip the
+#     check until the implementation writes them
+
+# Treat warnings as errors (set to '*' for strict mode)
+WarningsAsErrors: ''
+
+# Only apply to project headers, ignoring system and third-party headers
+HeaderFilterRegex: '^(?!.*(third_party|vendor|build)).*'
+
+# Options for specific checks
+CheckOptions:
+  # c-modbus naming convention (POSIX style, matching the public API)
+  - key:             readability-identifier-naming.FunctionCase
+    value:           lower_case
+  - key:             readability-identifier-naming.VariableCase
+    value:           lower_case
+  - key:             readability-identifier-naming.MacroDefinitionCase
+    value:           UPPER_CASE
+  - key:             readability-identifier-naming.EnumConstantCase
+    value:           UPPER_CASE
+
+  # Warning threshold for too many function parameters
+  - key:             readability-function-size.StatementThreshold
+    value:           80
+  # The widest public API signature has 10 params (mb_master_readwrite_regs)
+  - key:             readability-function-size.ParameterThreshold
+    value:           12

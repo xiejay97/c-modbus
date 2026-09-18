@@ -1,0 +1,42 @@
+---
+# Test-only configuration: the root Checks list plus two relaxations (the
+# Checks key overrides rather than merges, so the full list is repeated):
+#   -cert-err33-c:              greatest's assertion macros expand to
+#     fprintf-on-failure calls whose return value is intentionally ignored
+#   -readability-function-size: a TEST's statement count is inflated by
+#     macro-expanded assertions; test length is governed by readability,
+#     not statement quotas
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  cert-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -cert-err58-cpp,
+  -readability-magic-numbers,
+  -readability-function-cognitive-complexity,
+  -misc-include-cleaner,
+  -readability-uppercase-literal-suffix,
+  -readability-identifier-length,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -readability-non-const-parameter,
+  -cert-err33-c,
+  -readability-function-size
+
+WarningsAsErrors: ''
+
+HeaderFilterRegex: '^(?!.*(third_party|vendor|build)).*'
+
+CheckOptions:
+  - key:             readability-identifier-naming.FunctionCase
+    value:           lower_case
+  - key:             readability-identifier-naming.VariableCase
+    value:           lower_case
+  - key:             readability-identifier-naming.MacroDefinitionCase
+    value:           UPPER_CASE
+  - key:             readability-identifier-naming.EnumConstantCase
+    value:           UPPER_CASE
