@@ -62,8 +62,10 @@ static size_t tcp_scan(mbi_proto_tcp_t* r, const uint8_t* buf, size_t len) {
     if (len - i < frame_len) {
       /* header valid, PDU incomplete: the peer started answering — surface
        * the tid so the master can mark the request responded (njs
-       * onTransactionId) */
-      h->on_responded(h->ctx, mbi_be16(buf + i));
+       * onTransactionId); a slave passes NULL (never originates requests) */
+      if (h->on_responded != NULL) {
+        h->on_responded(h->ctx, mbi_be16(buf + i));
+      }
       break;
     }
     h->on_frame(h->ctx, mbi_be16(buf + i), buf[i + 6], buf[i + 7], buf + i + 8,

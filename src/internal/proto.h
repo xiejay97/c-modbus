@@ -74,7 +74,8 @@ typedef struct {
    * mark the matching in-flight request "responded" (the first-byte
    * deadline stops applying, njs onTransactionId). RTU/ASCII never fire
    * this: the core marks its single in-flight request responded on any RX
-   * byte instead. */
+   * byte instead. May be NULL (slave host): the layer only calls it when
+   * non-NULL. */
   void (*on_responded)(void* ctx, uint16_t tid);
 } mbi_proto_host_t;
 

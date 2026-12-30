@@ -2869,6 +2869,56 @@ TEST slave_rtu_silence_deadline_and_frame_error(void) {
 }
 #endif
 
+/* contract: slave.h / TCP layer — a TCP slave reassembles split MBAP
+ * frames delivered through mb_slave_input in multiple chunks (the partial
+ * header/PDU branch never touches master-only on_responded, which is NULL
+ * on a slave) */
+#if MB_CONF_PROTO_TCP
+TEST slave_tcp_split_frame_reassembly(void) {
+  static const uint8_t req[] = {0x12, 0x34, 0x00, 0x00, 0x00, 0x06,
+                                0x01, 0x03, 0x00, 0x6b, 0x00, 0x03};
+  /* chunk plans: split after the MBAP header (PDU missing), and multi-chunk */
+  const size_t plan1[] = {7u, 5u};
+  const size_t plan2[] = {3u, 4u, 1u, 4u};
+
+  for (uint8_t conc = 0u; conc < 2u; conc++) {
+    for (uint8_t pi = 0u; pi < 2u; pi++) {
+      sfix_t f;
+      sfix_init(&f);
+      mb_slave_opts_t o;
+      sfix_opts(&f, &o);
+      o.proto = MB_PROTO_TCP;
+      if (conc != 0u) {
+        o.queue_strategy = MB_QUEUE_CONCURRENT;
+      }
+      mb_slave_t* s = NULL;
+      ASSERT_EQ(MB_OK, mb_slave_create(&o, &s));
+
+      store_rec_t rec;
+      memset(&rec, 0, sizeof rec);
+      const mb_slave_store_t store = {.ctx = &rec,
+                                      .read_holding = store_read_holding};
+      ASSERT_EQ(MB_OK, mb_slave_add_unit(s, 1u, &store));
+
+      const size_t* chunks = pi == 0u ? plan1 : plan2;
+      const size_t n_chunks = pi == 0u ? 2u : 4u;
+      size_t off = 0u;
+      for (size_t c = 0u; c + 1u < n_chunks; c++) {
+        mb_slave_input(s, req + off, chunks[c]);
+        off += chunks[c];
+        ASSERT_EQ(0u, rec.calls); /* incomplete: no dispatch yet */
+        ASSERT_EQ(0u, f.tp.writes);
+      }
+      mb_slave_input(s, req + off, sizeof req - off);
+      ASSERT_EQ(1u, rec.calls);
+      ASSERT_EQ(1u, f.tp.writes); /* normal response once complete */
+      mb_slave_destroy(s);
+    }
+  }
+  PASS();
+}
+#endif
+
 SUITE(slave_suite) {
 #if MB_CONF_PROTO_RTU
   RUN_TEST(slave_create_minimal_ok);
@@ -2885,6 +2935,7 @@ SUITE(slave_suite) {
 #endif
 #if MB_CONF_PROTO_TCP
   RUN_TEST(slave_exception_ordering_multi_fault);
+  RUN_TEST(slave_tcp_split_frame_reassembly);
 #endif
 #if MB_CONF_PROTO_RTU
   RUN_TEST(slave_all_fcxdispatch);
