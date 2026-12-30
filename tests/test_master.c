@@ -1411,7 +1411,7 @@ typedef struct {
 /* contract: master.h settlement semantics — an exception frame (fc|0x80)
  * settles MB_ERR_EXCEPTION with resp->exception_code */
 TEST master_exception_response_settles_exception(void) {
-  vcase_t v;
+  vcase_t v = {0};
   VCASE_OPEN(&v);
   static const uint8_t exc[] = {0x01, 0x83, 0x02, 0xc0, 0xf1};
   mb_master_input(v.m, exc, sizeof exc);
@@ -1425,7 +1425,7 @@ TEST master_exception_response_settles_exception(void) {
 
 /* contract: master.h settlement — a unit mismatch settles MB_ERR_TRANSPORT */
 TEST master_unit_mismatch_settles_transport(void) {
-  vcase_t v;
+  vcase_t v = {0};
   VCASE_OPEN(&v);
   static const uint8_t bad[] = {0x02, 0x03, 0x06, 0x00, 0x2b, 0x00,
                                 0x36, 0x00, 0x41, 0x31, 0xbd};
@@ -1438,7 +1438,7 @@ TEST master_unit_mismatch_settles_transport(void) {
 
 /* contract: master.h settlement — an fc mismatch settles MB_ERR_TRANSPORT */
 TEST master_fc_mismatch_settles_transport(void) {
-  vcase_t v;
+  vcase_t v = {0};
   VCASE_OPEN(&v);
   static const uint8_t bad[] = {0x01, 0x04, 0x06, 0x00, 0x2b, 0x00,
                                 0x36, 0x00, 0x41, 0x64, 0xab};
@@ -1452,7 +1452,7 @@ TEST master_fc_mismatch_settles_transport(void) {
 /* contract: master.h settlement — a byte-count/length failure on a read
  * response settles MB_ERR_TRANSPORT (njs validateByteCountResponse) */
 TEST master_bytecount_mismatch_settles_transport(void) {
-  vcase_t v;
+  vcase_t v = {0};
   VCASE_OPEN(&v);
   /* bc says 4 but the request asked for 3 registers (6 bytes): the frame
    * decodes fine (framing keys on the bc byte), the count check rejects */
