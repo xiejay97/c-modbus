@@ -306,11 +306,16 @@ TEST slave_add_unit_validation_and_replace(void) {
 }
 #endif
 
-/* contract: slave.h — unit store table has MB_CONF_UNIT_TABLE_SIZE slots
- * (default 256, range 2..256); registrable unit ids are 1..min(247, N-1):
- * a valid unit id in 1..247 beyond the table fails with MB_ERR_NO_MEMORY
- * and no side effects, while re-adding a registered unit still replaces
- * its store; remove_unit on out-of-table ids never touches memory */
+/* contract: slave.h — a slave holds up to MB_CONF_UNIT_MAX distinct units
+ * (default 247, range 1..247) with ARBITRARY unit ids in 1..247 (sparse is
+ * fine): a NEW unit id beyond the count cap fails with MB_ERR_NO_MEMORY and
+ * no side effects, re-adding a registered unit id still replaces its store
+ * (MB_OK), invalid args still return MB_ERR_INVALID, and remove_unit frees
+ * a count slot for a new unit id */
+static uint8_t ut_sparse_id(uint16_t j) {
+  return (uint8_t)(((uint32_t)j * 73u) % 247u) + 1u;
+}
+
 TEST slave_unit_table_capacity_bounds(void) {
   sfix_t f;
   sfix_init(&f);
@@ -328,29 +333,29 @@ TEST slave_unit_table_capacity_bounds(void) {
 
   const mb_slave_store_t store = {.ctx = NULL,
                                   .read_holding = store_read_holding};
+  const uint16_t cap = (uint16_t)MB_CONF_UNIT_MAX;
   ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 0u, &store));
   ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 248u, &store));
   ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 1u, NULL));
 
-  const uint16_t cap_last = (uint16_t)(MB_CONF_UNIT_TABLE_SIZE - 1u);
-  const uint16_t max_u = cap_last < 247u ? cap_last : (uint16_t)247u;
-  for (uint16_t u = 1u; u <= max_u; u++) {
-    ASSERT_EQ(MB_OK, mb_slave_add_unit(s, (uint8_t)u, &store));
+  for (uint16_t j = 0u; j < cap; j++) {
+    ASSERT_EQ(MB_OK, mb_slave_add_unit(s, ut_sparse_id(j), &store));
   }
-  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, (uint8_t)max_u, &store)); /* update */
+  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, ut_sparse_id(0u), &store)); /* update */
+  ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 0u, &store)); /* bad arg */
 
-#if MB_CONF_UNIT_TABLE_SIZE < 248
-  const uint8_t outside = (uint8_t)MB_CONF_UNIT_TABLE_SIZE; /* in 2..247 */
-  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_add_unit(s, outside, &store));
-  mb_slave_remove_unit(s, (uint8_t)max_u);
-  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_add_unit(s, outside, &store));
-  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, (uint8_t)max_u, &store));
+#if MB_CONF_UNIT_MAX < 247
+  const uint8_t extra = ut_sparse_id(cap);
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_add_unit(s, extra, &store));
+  mb_slave_remove_unit(s, ut_sparse_id((uint16_t)(cap / 2u)));
+  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, extra, &store));
+  ASSERT_EQ(MB_ERR_NO_MEMORY,
+            mb_slave_add_unit(s, ut_sparse_id((uint16_t)(cap + 1u)), &store));
 #endif
 
   mb_slave_remove_unit(s, 0u);
   mb_slave_remove_unit(s, 248u);
   mb_slave_remove_unit(s, 255u);
-  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, 1u, &store));
   mb_slave_destroy(s);
   PASS();
 }
@@ -1128,7 +1133,7 @@ typedef struct {
 } bc_rec_t;
 
 #if MB_CONF_PROTO_RTU
-#if MB_CONF_UNIT_TABLE_SIZE > 2
+#if MB_CONF_UNIT_MAX >= 2
 static void bc_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                          uint16_t value) {
   bc_rec_t* r = (bc_rec_t*)ctx;
@@ -1338,7 +1343,7 @@ TEST slave_queue_overflow_gets_0x06(void) {
  * returns 0; nothing is ever answered. With no registered units it is a
  * no-op. */
 #if MB_CONF_PROTO_RTU
-#if MB_CONF_UNIT_TABLE_SIZE > 9
+#if MB_CONF_UNIT_MAX >= 3
 TEST slave_broadcast_fans_out_to_all_units(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1388,7 +1393,7 @@ TEST slave_broadcast_fans_out_to_all_units(void) {
 /* contract: slave.h:165-169 — reply/reply_exception on a broadcast req
  * frees the slot without TX and without on_exception_reply */
 #if MB_CONF_PROTO_RTU
-#if MB_CONF_UNIT_TABLE_SIZE > 2
+#if MB_CONF_UNIT_MAX >= 2
 TEST slave_broadcast_reply_produces_nothing(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1596,7 +1601,7 @@ TEST slave_check_addr_range_and_denial(void) {
  * after passing, each unit's reply path runs check_runtime with the REAL
  * unit */
 #if MB_CONF_PROTO_RTU
-#if MB_CONF_UNIT_TABLE_SIZE > 2
+#if MB_CONF_UNIT_MAX >= 2
 TEST slave_broadcast_gates_once_with_unit0(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1849,7 +1854,7 @@ TEST slave_write_lock_serializes_overlap(void) {
 /* contract: slave.h:46-51 — non-overlapping writes run in parallel; a
  * different unit is independent; disabling the lock (write_range_lock!=0)
  * runs overlaps in parallel too */
-#if MB_CONF_UNIT_TABLE_SIZE > 2
+#if MB_CONF_UNIT_MAX >= 2
 TEST slave_write_lock_allows_disjoint(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2769,7 +2774,7 @@ typedef struct {
 } bca_rec_t;
 
 #if MB_CONF_PROTO_RTU
-#if MB_CONF_UNIT_TABLE_SIZE > 3
+#if MB_CONF_UNIT_MAX >= 3
 static void bca_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                           uint16_t value) {
   (void)addr;
@@ -2787,7 +2792,7 @@ static void bca_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
  * every registered unit has been served (non-concurrent pool = 1 req +
  * 1 fanout bookkeeping slot) */
 #if MB_CONF_PROTO_RTU
-#if MB_CONF_UNIT_TABLE_SIZE > 3
+#if MB_CONF_UNIT_MAX >= 3
 TEST slave_broadcast_fanout_outlives_pool_pressure(void) {
   sfix_t f;
   sfix_init(&f);
@@ -3013,15 +3018,15 @@ SUITE(slave_suite) {
   RUN_TEST(slave_fifo_order);
   RUN_TEST(slave_dedup_prunes_same_fingerprint);
   RUN_TEST(slave_queue_overflow_gets_0x06);
-#if (MB_CONF_UNIT_TABLE_SIZE > 9)
+#if MB_CONF_UNIT_MAX >= 3
   RUN_TEST(slave_broadcast_fans_out_to_all_units);
 #endif
-#if (MB_CONF_UNIT_TABLE_SIZE > 2)
+#if MB_CONF_UNIT_MAX >= 2
   RUN_TEST(slave_broadcast_reply_produces_nothing);
 #endif
   RUN_TEST(slave_check_unit_coded_and_silent);
   RUN_TEST(slave_check_addr_range_and_denial);
-#if (MB_CONF_UNIT_TABLE_SIZE > 2)
+#if MB_CONF_UNIT_MAX >= 2
   RUN_TEST(slave_broadcast_gates_once_with_unit0);
 #endif
   RUN_TEST(slave_check_runtime_gates_response);
@@ -3029,7 +3034,7 @@ SUITE(slave_suite) {
 #endif
 #if (MB_CONF_PROTO_TCP)
   RUN_TEST(slave_write_lock_serializes_overlap);
-#if (MB_CONF_UNIT_TABLE_SIZE > 2)
+#if MB_CONF_UNIT_MAX >= 2
   RUN_TEST(slave_write_lock_allows_disjoint);
 #endif
   RUN_TEST(slave_write_lock_fc23_write_range_only);
@@ -3064,7 +3069,7 @@ SUITE(slave_suite) {
   RUN_TEST(slave_concurrent_pool_full_gets_0x06);
 #endif
 #if (MB_CONF_PROTO_RTU)
-#if (MB_CONF_UNIT_TABLE_SIZE > 3)
+#if MB_CONF_UNIT_MAX >= 3
   RUN_TEST(slave_broadcast_fanout_outlives_pool_pressure);
 #endif
   RUN_TEST(slave_reset_flushes_framing);

@@ -54,14 +54,14 @@ endfunction()
 add_custom_fc_capacity_test(test_custom_fc_cap_min 1)
 add_custom_fc_capacity_test(test_custom_fc_cap_max 256)
 
-# Unit store table capacity variants: non-default MB_CONF_UNIT_TABLE_SIZE.
-# 2 = minimum (unit 1 only); 247 = last slot index capped below 247; 248 =
-# smallest table holding every protocol unit id 1..247 (no slot 248 unit).
+# Unit registry capacity variants: non-default MB_CONF_UNIT_MAX (max
+# simultaneously registered unit count, arbitrary unit ids in 1..247).
+# 1 = minimum (a single unit, e.g. id 200); 16 = small multi-unit table.
 function(add_unit_capacity_test name cap)
   add_executable(${name} test_unit_capacity.c ${CMODBUS_SOURCES})
   set_target_properties(${name} PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
   target_compile_definitions(${name} PRIVATE
-    MB_CONF_UNIT_TABLE_SIZE=${cap}
+    MB_CONF_UNIT_MAX=${cap}
     UNIT_CAP_EXPECT=${cap}
   )
   target_include_directories(${name} PRIVATE
@@ -72,6 +72,5 @@ function(add_unit_capacity_test name cap)
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
-add_unit_capacity_test(test_unit_cap_min 2)
-add_unit_capacity_test(test_unit_cap_edge 247)
-add_unit_capacity_test(test_unit_cap_pmax 248)
+add_unit_capacity_test(test_unit_cap_min 1)
+add_unit_capacity_test(test_unit_cap_mid 16)

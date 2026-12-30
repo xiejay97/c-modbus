@@ -95,19 +95,21 @@
 #error "c-modbus: MB_CONF_CUSTOM_FC_MAX must be in [1, 256]"
 #endif
 
-/* Unit store table slot count on a slave instance (slots 0..N-1, indexed
- * directly by unit id). Default 256 preserves the full original table
- * (unit ids 1..247); valid range 2..256. With N slots the highest
- * registrable unit is min(247, N-1): e.g. 2 holds unit 1 only. Valid unit
- * ids in 1..247 that fall outside slots 0..N-1 fail add_unit with
- * MB_ERR_NO_MEMORY (no side effects). Capacity limit, not a feature
- * switch: only mb_slave_sizeof() follows it, never opts or public ABI. */
-#ifndef MB_CONF_UNIT_TABLE_SIZE
-#define MB_CONF_UNIT_TABLE_SIZE 256
+/* Maximum number of distinct units simultaneously registered on one slave
+ * instance (compact store table of MB_CONF_UNIT_MAX entries). Default 247
+ * allows every protocol unit id (1..247) to be registered, matching the
+ * previous 256-slot table's registration capability; valid range 1..247.
+ * Unit ids are matched by value, so any sparse set in 1..247 fits as long
+ * as its size <= MB_CONF_UNIT_MAX (e.g. 2 units {10, 200} with capacity 2).
+ * Full table rejects a NEW unit id with MB_ERR_NO_MEMORY (no side effects)
+ * while still accepting updates to already-registered unit ids.
+ * Capacity limit, not a feature switch: only mb_slave_sizeof() changes. */
+#ifndef MB_CONF_UNIT_MAX
+#define MB_CONF_UNIT_MAX 247
 #endif
 
-#if MB_CONF_UNIT_TABLE_SIZE < 2 || MB_CONF_UNIT_TABLE_SIZE > 256
-#error "c-modbus: MB_CONF_UNIT_TABLE_SIZE must be in [2, 256]"
+#if MB_CONF_UNIT_MAX < 1 || MB_CONF_UNIT_MAX > 247
+#error "c-modbus: MB_CONF_UNIT_MAX must be in [1, 247]"
 #endif
 
 #if !MB_CONF_MASTER && !MB_CONF_SLAVE

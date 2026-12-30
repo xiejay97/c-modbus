@@ -363,21 +363,26 @@ reused slot (slots carry a generation counter).
 
 ### Units and the store table
 
-One slave hosts multiple units; the core holds a store pointer table of
-`MB_CONF_UNIT_TABLE_SIZE` slots (default `256`, range `2..256`):
+One slave hosts multiple units; the core keeps a compact store table for up
+to `MB_CONF_UNIT_MAX` registered units (default `247`, range `1..247`):
 
 ```c
-mb_slave_add_unit(s, unit /* 1..247 */, &store);  /* MB_ERR_INVALID outside 1..247;
-                                                    MB_ERR_NO_MEMORY if unit >= MB_CONF_UNIT_TABLE_SIZE */
-mb_slave_remove_unit(s, unit);                    /* re-adding replaces the store */
+mb_slave_add_unit(s, unit /* 1..247 */, &store);  /* MB_OK / MB_ERR_INVALID /
+                                                    MB_ERR_NO_MEMORY (table full) */
+mb_slave_remove_unit(s, unit);                    /* no-op when not registered */
 ```
 
-Slot `0` is unused by unicast (unit `0` is broadcast). With `N` slots the
-registrable unit ids are `1..min(247, N-1)` — e.g. `MB_CONF_UNIT_TABLE_SIZE = 2`
-hosts unit `1` with an 8-byte (32-bit) / 16-byte (64-bit) table instead of
-1024 / 2048 bytes. A unicast to any unit not present in the table (including
-valid unit ids `>= N`) is answered with exception `0x0A`. `mb_slave_remove_unit`
-never writes outside the table for out-of-range ids.
+Unit ids are matched by value: any sparse set of `MB_CONF_UNIT_MAX` distinct
+ids in `1..247` fits — e.g. with `MB_CONF_UNIT_MAX = 2` both `unit = 10` and
+`unit = 200` can be registered. Adding a **new** unit id when `MB_CONF_UNIT_MAX`
+distinct units are already registered fails with `MB_ERR_NO_MEMORY` and no
+side effects; re-adding an already-registered id always replaces its store
+(`MB_OK`). `unit` outside `1..247` or `store == NULL` fails `MB_ERR_INVALID`
+(regardless of whether the table is full). Removing a unit frees one entry
+slot, so a new unit id can be registered again. A unicast to any unregistered
+unit id is answered with exception `0x0A`. The fixed table costs
+`sizeof(ptr) * N` for stores plus `N` bytes of unit ids, reflected in
+`mb_slave_sizeof()`.
 
 Routing outcomes (before any handler runs):
 
@@ -606,7 +611,7 @@ and `mb_xxx_sizeof()` always reflects the chosen value. Override with `-D`
 | Knob | Default | Range | Meaning |
 |---|---|---|---|
 | `MB_CONF_CUSTOM_FC_MAX` | `8` | `1..256` | max distinct custom FCs registered per master or slave instance. Full registry: registering a new FC fails `MB_ERR_NO_MEMORY` (no side effects), updating an already-registered FC still returns `MB_OK`; `unregister` / `off` frees a slot. |
-| `MB_CONF_UNIT_TABLE_SIZE` | `256` | `2..256` | slave unit store table slot count (`0..N-1`, direct-indexed); registrable unit ids are `1..min(247, N-1)` (e.g. `2` supports unit `1` only). Valid unit ids outside the table fail `mb_slave_add_unit` with `MB_ERR_NO_MEMORY` (no side effects). Cuts the fixed unit table RAM (`N * sizeof(pointer)`), reflected in `mb_slave_sizeof()`. |
+| `MB_CONF_UNIT_MAX` | `247` | `1..247` | max number of distinct units simultaneously registered per slave instance. Unit ids in `1..247` may be arbitrary/sparse (only their count is capped by `MB_CONF_UNIT_MAX`, not their values). Full table rejects a new unit id with `MB_ERR_NO_MEMORY` (no side effects); updating an already-registered unit id still returns `MB_OK`; `mb_slave_remove_unit` frees a slot. Cuts the fixed unit table RAM. |
 
 `MB_CONF_CUSTOM_FC_MAX = 0` or values above `256` fail at compile time with
 `#error` (not registering any custom FC already costs nothing at runtime;
@@ -628,7 +633,7 @@ FC is one byte so at most 256 distinct values exist).
 | `MB_ERR_INVALID` | bad argument; or reply on an aborted slave req |
 | `MB_ERR_EXCEPTION` | peer returned an exception frame; code in `resp->exception_code` |
 | `MB_ERR_DENIED` | a local access gate rejected the request (master) |
-| `MB_ERR_NO_MEMORY` | caller-provided arena too small at create, custom-FC registry full, or unit id beyond `MB_CONF_UNIT_TABLE_SIZE` slots at registration (no side effects) |
+| `MB_ERR_NO_MEMORY` | caller-provided arena too small at create, or custom-FC / unit registry full at registration (no side effects) |
 
 ### Modbus exception codes (`mb_exc_t`)
 

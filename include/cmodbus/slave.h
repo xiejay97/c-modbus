@@ -112,9 +112,10 @@ int mb_slave_next_delay(mb_slave_t*);
    returns MB_ERR_INVALID, never touching a reused slot. */
 void mb_slave_reset(mb_slave_t*);
 
-/* ---- Unit routing: the core holds a store pointer table sized by
- * MB_CONF_UNIT_TABLE_SIZE slots (default 256); one slave hosts multiple units
- ---- Unknown unit: a unicast request is answered with exception
+/* ---- Unit routing: the core keeps a compact store table for up to
+ * MB_CONF_UNIT_MAX registered units (default 247); one slave hosts multiple
+ * units with arbitrary unit ids in 1..247 (no contiguity required) ----
+   Unknown unit: a unicast request is answered with exception
    MB_EXC_GATEWAY_PATH_UNAVAILABLE (0x0A) and reported via
    on_exception_reply, matching njs. A broadcast (unit 0) is never
    answered — it is dispatched to the
@@ -126,13 +127,14 @@ void mb_slave_reset(mb_slave_t*);
    broadcast is a no-op. Dispatch queue overflow -> exception
    MB_EXC_SERVER_DEVICE_BUSY (0x06); drop-stale/deduplicate pruning is
    silent (the request was never dispatched) */
-/* Valid unit 1..247 with non-NULL store returns MB_OK (re-adding an
-   already-registered unit replaces its store, matching njs). unit outside
-   1..247 or store == NULL returns MB_ERR_INVALID. With N =
-   MB_CONF_UNIT_TABLE_SIZE slots (indices 0..N-1), units >= N do not fit and
-   add_unit fails with MB_ERR_NO_MEMORY (no side effects). There is
-   deliberately no remove_all: loop mb_slave_remove_unit(). remove_unit is
-   safe for any uint8_t value (out-of-table ids are ignored). */
+/* Valid unit 1..247 with non-NULL store: registering a new unit id when fewer
+   than MB_CONF_UNIT_MAX units are registered returns MB_OK; re-adding an
+   already-registered unit id replaces its store (MB_OK, even when full).
+   Registering a NEW unit id when already holding MB_CONF_UNIT_MAX distinct
+   units fails with MB_ERR_NO_MEMORY and no side effects (capacity knob in
+   mb_config.h, default 247, range 1..247). unit outside 1..247 or store ==
+   NULL returns MB_ERR_INVALID. There is deliberately no remove_all: loop
+   mb_slave_remove_unit(); remove_unit on an unregistered unit is a no-op. */
 mb_err_t mb_slave_add_unit(mb_slave_t*, uint8_t unit /*1..247*/,
                            const mb_slave_store_t* store);
 void mb_slave_remove_unit(mb_slave_t*, uint8_t unit);

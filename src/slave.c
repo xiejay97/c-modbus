@@ -89,7 +89,7 @@ struct mb_slave_req {
   uint32_t gen;                  /* dispatch-time copy of hdr.gen */
   uint16_t tid;
   uint16_t pdu_len;
-  uint16_t fan_next;    /* FANOUT: next unit to probe (1..248) */
+  uint16_t fan_next;    /* FANOUT: next entry index in unit_stores */
   uint16_t fan_pending; /* FANOUT: dispatched-but-unsettled unit reqs */
   uint16_t resp_cap;    /* largest spec-legal response PDU (slave.h:160) */
   uint8_t unit;         /* wire unit; 0 when broadcast-dispatched */
@@ -139,11 +139,15 @@ struct mb_slave {
   uint16_t queue_cap;
   uint16_t queue_head;
   uint16_t queue_len;
+  uint16_t unit_count; /* live entries in unit_ids / unit_stores */
   uint8_t* tx_buf;
   size_t tx_cap;
 
-  const mb_slave_store_t*
-      units[MB_CONF_UNIT_TABLE_SIZE]; /* unit routing table */
+  /* Compact unit routing table: the first unit_count entries hold the
+   * registered unit ids and their stores (any unit ids in 1..247 up to
+   * MB_CONF_UNIT_MAX distinct entries). */
+  const mb_slave_store_t* unit_stores[MB_CONF_UNIT_MAX];
+  uint8_t unit_ids[MB_CONF_UNIT_MAX];
 
   const mb_slave_diag_cbs_t* diag;
   const mb_slave_audit_cbs_t* audit;
@@ -1055,48 +1059,41 @@ static int dispatch_unit(mb_slave_t* s, const mb_slave_store_t* store,
 /* ---- Broadcast fan-out (slave.h:87-100): one req per registered unit;
  * the fanout slot holds the frame copy and the scan cursor so the fan-out
  * survives asynchronous handlers and pool pressure. ---- */
-/* Highest unit index present in the store table (fan-out scans 1..last);
- * unit 0 is broadcast and the protocol reserves 248..255 (slave.h). */
-static inline uint16_t unit_fanout_last(void) {
-  const uint16_t cap_last = (uint16_t)(MB_CONF_UNIT_TABLE_SIZE - 1u);
-  return cap_last < 247u ? cap_last : (uint16_t)247u;
+/* Find the compact-table entry index for a unit id, or -1 when absent. */
+static int unit_find_index(const mb_slave_t* s, uint8_t unit) {
+  for (uint16_t i = 0u; i < s->unit_count; i++) {
+    if (s->unit_ids[i] == unit) {
+      return (int)i;
+    }
+  }
+  return -1;
 }
 
-/* O(1) store lookup bounded by the store table slot count (unit 0 handled
- * by caller as broadcast; out-of-table unit ids read as unregistered). */
+/* Store lookup by unit id; unregistered or non-unicast unit ids yield NULL
+ * (the caller answers unicast misses with exception 0x0A). */
 static inline const mb_slave_store_t* unit_lookup(const mb_slave_t* s,
                                                   uint8_t unit) {
-#if MB_CONF_UNIT_TABLE_SIZE < 256
-  if ((uint16_t)unit >= (uint16_t)MB_CONF_UNIT_TABLE_SIZE) {
-    return NULL;
-  }
-#endif
-  return s->units[unit];
+  const int idx = unit_find_index(s, unit);
+  return idx >= 0 ? s->unit_stores[idx] : NULL;
 }
 
 /* Returns the number of unit reqs dispatched (0 = paused on pool
  * pressure or finished). */
 static int fanout_step(mb_slave_t* s, mb_slave_req_t* fan) {
   int dispatched = 0;
-  const uint16_t last_u = unit_fanout_last();
-  while (fan->fan_next <= last_u) {
-    uint16_t u = fan->fan_next;
-    while (u <= last_u && s->units[u] == NULL) {
-      u++;
-    }
-    if (u > last_u) {
-      fan->fan_next = u;
-      break;
-    }
+  while (fan->fan_next < s->unit_count) {
+    const uint16_t idx = fan->fan_next;
     fan->fan_pending++;
-    const int r = dispatch_unit(s, s->units[u], 0u /* wire unit */, (uint8_t)u,
-                                fan->fc, fan->pdu, fan->pdu_len, fan->tid, fan);
+    const int r = dispatch_unit(s, s->unit_stores[idx], 0u /* wire unit */,
+                                s->unit_ids[idx], fan->fc, fan->pdu,
+                                fan->pdu_len, fan->tid, fan);
     if (r == DISP_NO_SLOT) {
-      /* pool exhausted: pause the fan-out; the next settlement resumes it */
+      /* pool exhausted: pause the fan-out; the next settlement resumes it
+       * from the same entry index (fan_next not advanced) */
       fan->fan_pending--;
       return dispatched;
     }
-    fan->fan_next = (uint16_t)(u + 1u);
+    fan->fan_next = (uint16_t)(idx + 1u);
     if (r == DISP_FAILED) {
       fan->fan_pending--;
     } else {
@@ -1108,8 +1105,8 @@ static int fanout_step(mb_slave_t* s, mb_slave_req_t* fan) {
 
 /* true when the fan-out has no work left (units to probe or reqs to
  * settle) */
-static bool fanout_done(const mb_slave_req_t* fan) {
-  return fan->fan_next > unit_fanout_last() && fan->fan_pending == 0u;
+static bool fanout_done(const mb_slave_t* s, const mb_slave_req_t* fan) {
+  return fan->fan_next >= s->unit_count && fan->fan_pending == 0u;
 }
 
 /* NULL when the fan-out never started (no slot — a broadcast is never
@@ -1130,7 +1127,7 @@ static mb_slave_req_t* fanout_begin(mb_slave_t* s, uint8_t fc,
   fan->real_unit = 0u;
   fan->fc = fc;
   fan->state = REQ_FANOUT;
-  fan->fan_next = 1u;
+  fan->fan_next = 0u;
   fan->fan_pending = 0u;
   if (pdu_len > 0u) {
     memcpy(fan->pdu, pdu, pdu_len);
@@ -1152,7 +1149,7 @@ static int fanout_step_all(mb_slave_t* s) {
     if (fanout_step(s, fan) > 0) {
       moved = 1;
     }
-    if (fanout_done(fan)) {
+    if (fanout_done(s, fan)) {
       mbi_pool_free(&s->pool, fan);
       s->active = 0u; /* the broadcast frame is fully processed */
       moved = 1;
@@ -1387,13 +1384,19 @@ mb_err_t mb_slave_add_unit(mb_slave_t* s, uint8_t unit,
   if (store == NULL || unit < 1u || unit > 247u) {
     return MB_ERR_INVALID; /* slave.h: unit 1..247 */
   }
-#if MB_CONF_UNIT_TABLE_SIZE < 248
-  if ((uint16_t)unit >= (uint16_t)MB_CONF_UNIT_TABLE_SIZE) {
-    return MB_ERR_NO_MEMORY; /* valid unit id beyond store table slots */
+  const int idx = unit_find_index(s, unit);
+  if (idx >= 0) {
+    /* re-adding an existing unit replaces its store even when full */
+    s->unit_stores[idx] = store;
+    return MB_OK;
   }
-#endif
-  /* re-adding replaces the store (slave.h) */
-  s->units[unit] = store;
+  if (s->unit_count >= (uint16_t)MB_CONF_UNIT_MAX) {
+    return MB_ERR_NO_MEMORY; /* registry full of distinct unit ids */
+  }
+  const uint16_t slot = s->unit_count;
+  s->unit_ids[slot] = unit;
+  s->unit_stores[slot] = store;
+  s->unit_count = (uint16_t)(slot + 1u);
   return MB_OK;
 #else
   (void)s;
@@ -1405,12 +1408,14 @@ mb_err_t mb_slave_add_unit(mb_slave_t* s, uint8_t unit,
 
 void mb_slave_remove_unit(mb_slave_t* s, uint8_t unit) {
 #if MB_CONF_SLAVE
-#if MB_CONF_UNIT_TABLE_SIZE < 256
-  if ((uint16_t)unit >= (uint16_t)MB_CONF_UNIT_TABLE_SIZE) {
-    return;
+  const int idx = unit_find_index(s, unit);
+  if (idx >= 0) {
+    /* swap with the last live entry and shrink the compact table */
+    const uint16_t last = (uint16_t)(s->unit_count - 1u);
+    s->unit_ids[idx] = s->unit_ids[last];
+    s->unit_stores[idx] = s->unit_stores[last];
+    s->unit_count = last;
   }
-#endif
-  s->units[unit] = NULL;
 #else
   (void)s;
   (void)unit;
