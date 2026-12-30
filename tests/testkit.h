@@ -98,9 +98,32 @@ static inline void tk_transport_init(tk_transport_t* t) {
 }
 
 /* ---- Arena (bump allocator over a caller block) ------------------------ */
+/* Alignment helpers matching max_align_t, usable in C99/gnu99 builds too
+ * (max_align_t and _Alignas are C11-only). */
+typedef union {
+  long long ll;
+  long double ld;
+  void* ptr;
+} tk_max_align_u;
+
+typedef struct {
+  char c;
+  tk_max_align_u u;
+} tk_align_probe_t;
+
+#define TK_MAX_ALIGN offsetof(tk_align_probe_t, u)
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define TK_ALIGNAS(a) _Alignas(a)
+#elif defined(_MSC_VER)
+#define TK_ALIGNAS(a) __declspec(align(a))
+#else
+#define TK_ALIGNAS(a) __attribute__((aligned(a)))
+#endif
+
 /* Defines an arena backing block with the alignment the library promises
- * to plan against (master.h: _Alignof(max_align_t)). */
-#define TK_ARENA_DEF(name, bytes) _Alignas(max_align_t) uint8_t name[bytes]
+ * to plan against (master.h: max_align_t). */
+#define TK_ARENA_DEF(name, bytes) TK_ALIGNAS(TK_MAX_ALIGN) uint8_t name[bytes]
 
 typedef struct {
   uint8_t* base;

@@ -85,7 +85,7 @@ typedef struct {
 
   /* Memory: a single arena block. NULL/0 = the library mallocs; otherwise the
      layout is planned on this block and create fails with MB_ERR_NO_MEMORY if
-     it does not fit. Alignment: _Alignof(max_align_t).
+     it does not fit. Alignment: max_align_t (suitable for any object type).
      destroy does not free caller-provided memory — who lends the block
      reclaims it. */
   void* memory;

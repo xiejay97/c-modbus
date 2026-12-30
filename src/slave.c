@@ -44,7 +44,7 @@
  *
  * Memory layout: one block (caller arena or a single malloc) carved as
  *   [struct mb_slave][proto state][response pool][queue ring][tx buffer]
- * each section aligned to _Alignof(max_align_t); mb_slave_sizeof()
+ * each section aligned to MBI_MAX_ALIGN (max_align_t); mb_slave_sizeof()
  * computes the same layout so callers can provision exactly.
  */
 #include "cmodbus/slave.h"
@@ -177,7 +177,7 @@ typedef struct {
 /* Pool slot stride: the fixed req struct plus the write-lock range tail,
  * keeping max_align_t alignment between slots. */
 static uint16_t slave_req_stride(uint16_t ranges_max) {
-  const size_t a = _Alignof(max_align_t);
+  const size_t a = MBI_MAX_ALIGN;
   const size_t v = sizeof(struct mb_slave_req) +
                    ((size_t)ranges_max * sizeof(slave_lock_range_t));
   return (uint16_t)((v + (a - 1u)) & ~(a - 1u));
@@ -228,7 +228,7 @@ typedef struct {
 } slave_layout_t;
 
 static size_t slave_align(size_t v) {
-  const size_t a = _Alignof(max_align_t);
+  const size_t a = MBI_MAX_ALIGN;
   return (v + (a - 1u)) & ~(a - 1u);
 }
 

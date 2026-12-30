@@ -57,7 +57,7 @@ find_package(cmodbus REQUIRED)
 target_link_libraries(your_app PRIVATE cmodbus::cmodbus)
 ```
 
-**Source drop-in** (Keil / IAR / plain Makefiles): compile `src/*.c` + `src/internal/*.c` and add two include paths — `include/` (public API) and `src/` (needed only while compiling the library itself). No build system, no codegen, no dependencies.
+**Source drop-in** (Keil / IAR / plain Makefiles): compile `src/*.c` + `src/internal/*.c` and add two include paths — `include/` (public API) and `src/` (needed only while compiling the library itself). No build system, no codegen, no dependencies. Sources are C11 and also compile cleanly as C99 / `gnu99` (`-std=gnu99 -Wall -Wextra -Wpedantic` warning-free).
 
 Feature switches are compile-time `-D` flags, never API changes: `MB_CONF_MASTER` / `MB_CONF_SLAVE` / `MB_CONF_PROTO_{TCP,RTU,ASCII}` / `MB_CONF_DIAG` / `MB_CONF_CRC_TABLE`; a disabled feature fails at `create` with `MB_ERR_INVALID` and is dropped entirely by `--gc-sections`.
 

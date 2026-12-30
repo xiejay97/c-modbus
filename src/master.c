@@ -31,7 +31,7 @@
  * Memory layout: one block (caller arena or a single malloc) carved as
  *   [struct mb_master][proto state][timer arena][request pool][queue
  *   ring][deferred list][tx buffer]
- * each section aligned to _Alignof(max_align_t); mb_master_sizeof()
+ * each section aligned to MBI_MAX_ALIGN (max_align_t); mb_master_sizeof()
  * computes the same layout so callers can provision exactly.
  */
 #include "cmodbus/master.h"
@@ -173,7 +173,7 @@ typedef struct {
 } master_layout_t;
 
 static size_t align_up(size_t v) {
-  const size_t a = _Alignof(max_align_t);
+  const size_t a = MBI_MAX_ALIGN;
   return (v + (a - 1u)) & ~(a - 1u);
 }
 

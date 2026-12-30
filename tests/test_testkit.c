@@ -91,9 +91,9 @@ TEST kit_arena_aligns_and_fails_without_side_effects(void) {
   tk_arena_t a;
   tk_arena_init(&a, buf, sizeof buf);
 
-  void* p = tk_arena_alloc(&a, 8u, _Alignof(max_align_t));
+  void* p = tk_arena_alloc(&a, 8u, TK_MAX_ALIGN);
   ASSERT(p != NULL);
-  ASSERT_EQ(0u, (uintptr_t)p % _Alignof(max_align_t));
+  ASSERT_EQ(0u, (uintptr_t)p % TK_MAX_ALIGN);
 
   /* 64 - 8 = 56 left; a 60-byte block cannot fit */
   const size_t off_before = a.off;

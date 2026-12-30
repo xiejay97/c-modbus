@@ -29,6 +29,7 @@
 #include "cmodbus/mb.h"
 #include "cmodbus/mb_config.h"
 #include "greatest.h"
+#include "testkit.h"
 
 TEST master_create_rejects_opts_without_required_fields(void) {
   mb_master_opts_t opts;
@@ -109,15 +110,14 @@ TEST perf_rtu_slave_parse_throughput(void) {
   static const uint8_t frame[] = {0x01, 0x03, 0x00, 0x6b,
                                   0x00, 0x03, 0x74, 0x17};
   enum { N = 10000 };
-  struct timespec t0;
-  struct timespec t1;
-  (void)timespec_get(&t0, TIME_UTC);
+  /* clock() measures process CPU time (standard C, no C11/POSIX extension)
+   * and is unaffected by scheduler preemption during the burst. */
+  const clock_t t0 = clock();
   for (int i = 0; i < N; i++) {
     mb_slave_input(s, frame, sizeof frame);
   }
-  (void)timespec_get(&t1, TIME_UTC);
-  const double elapsed = (double)(t1.tv_sec - t0.tv_sec) +
-                         ((double)(t1.tv_nsec - t0.tv_nsec) / 1e9);
+  const clock_t t1 = clock();
+  const double elapsed = (double)(t1 - t0) / (double)CLOCKS_PER_SEC;
   const double fps = N / elapsed;
   printf("# RTU slave parse+dispatch+reply: %.0f frames/s (%.1f ms for %d)\n",
          fps, elapsed * 1e3, N);
@@ -134,7 +134,7 @@ TEST perf_rtu_slave_parse_throughput(void) {
  * mb_master_sizeof(), and an undersized arena fails cleanly with
  * MB_ERR_NO_MEMORY and no side effects (base.h core contract 4). */
 TEST arena_static_allocation_demo(void) {
-  static _Alignas(max_align_t) uint8_t arena[32768];
+  static TK_ALIGNAS(TK_MAX_ALIGN) uint8_t arena[32768];
 
   mb_master_opts_t o;
   mb_master_opts_init(&o);
