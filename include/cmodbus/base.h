@@ -64,8 +64,8 @@ typedef enum {
                        check_runtime) rejected the request: a coded denial
                        carries the code in resp->exception_code, a silent
                        denial (MB_CHECK_DENY_SILENT) has resp == NULL */
-  MB_ERR_NO_MEMORY, /* caller-provided arena too small (at create, no side
-                       effects) */
+  MB_ERR_NO_MEMORY, /* caller-provided arena too small at create, or custom
+                     * FC registry full at registration (no side effects) */
 } mb_err_t;
 
 /* ---- Wire constants (V1.1b3 §6/§7): standard function codes and exception

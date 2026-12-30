@@ -25,6 +25,20 @@ if(CMODBUS_TOP_LEVEL)
   enable_testing()   # enables CTest (pairs with add_test in tests/)
 endif()
 
+# Library sources, shared with tests that compile the library with non-default
+# mb_config.h settings (capacity-variant tests must not link the default lib)
+set(CMODBUS_SOURCES
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/master.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/slave.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/timer.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/pool.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/crc.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/pack.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/proto_rtu.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/proto_tcp.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/internal/proto_ascii.c
+)
+
 add_subdirectory(src)
 if(CMODBUS_TOP_LEVEL)
   add_subdirectory(tests)

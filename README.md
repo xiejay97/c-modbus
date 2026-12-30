@@ -61,6 +61,8 @@ target_link_libraries(your_app PRIVATE cmodbus::cmodbus)
 
 Feature switches are compile-time `-D` flags, never API changes: `MB_CONF_MASTER` / `MB_CONF_SLAVE` / `MB_CONF_PROTO_{TCP,RTU,ASCII}` / `MB_CONF_DIAG` / `MB_CONF_CRC_TABLE`; a disabled feature fails at `create` with `MB_ERR_INVALID` and is dropped entirely by `--gc-sections`.
 
+Capacity limits also live in `mb_config.h` (`#ifndef`-overridable) and size internal tables only — opts and the public ABI never change, `mb_xxx_sizeof()` reflects the chosen size: `MB_CONF_CUSTOM_FC_MAX` (default `8`, range `1..256`) caps how many distinct custom FCs one master or slave instance can have registered at once. A full registry rejects a new FC with `MB_ERR_NO_MEMORY` while still accepting updates to already-registered FCs.
+
 The only glue your project implements: a transport (`write`, optional `close`) and a monotonic microsecond clock.
 
 ## Test

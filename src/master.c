@@ -121,7 +121,7 @@ struct mb_master {
     uint32_t (*fingerprint)(uint8_t unit, uint8_t fc, const uint8_t* pdu,
                             size_t pdu_len, void* user);
     void* user;
-  } fc_fps[MBI_CUSTOM_FC_MAX];
+  } fc_fps[MB_CONF_CUSTOM_FC_MAX];
 };
 
 /* ---- Sizing: request pool / queue / timer counts from the queue
@@ -681,7 +681,7 @@ static bool is_standard_fc(uint8_t fc) {
 static bool resolve_fingerprint(mb_master_t* m, uint8_t unit, uint8_t fc,
                                 const uint8_t* pdu, uint16_t pdu_len,
                                 uint32_t* out) {
-  for (uint8_t i = 0u; i < m->fc_frames.len; i++) {
+  for (uint16_t i = 0u; i < m->fc_frames.len; i++) {
     if (m->fc_frames.entries[i].fc == fc) {
       if (m->fc_fps[i].fingerprint != NULL) {
         *out =
@@ -1339,12 +1339,12 @@ mb_err_t mb_master_register_fc(mb_master_t* m, uint8_t fc,
       custom->frame_len == NULL) {
     return MB_ERR_INVALID;
   }
-  uint8_t i = 0u;
+  uint16_t i = 0u;
   while (i < m->fc_frames.len && m->fc_frames.entries[i].fc != fc) {
     i++;
   }
   if (i == m->fc_frames.len) {
-    if (m->fc_frames.len >= MBI_CUSTOM_FC_MAX) {
+    if (m->fc_frames.len >= MB_CONF_CUSTOM_FC_MAX) {
       return MB_ERR_NO_MEMORY;
     }
     m->fc_frames.len++;
@@ -1367,7 +1367,7 @@ mb_err_t mb_master_register_fc(mb_master_t* m, uint8_t fc,
 
 void mb_master_unregister_fc(mb_master_t* m, uint8_t fc) {
 #if MB_CONF_MASTER
-  for (uint8_t i = 0u; i < m->fc_frames.len; i++) {
+  for (uint16_t i = 0u; i < m->fc_frames.len; i++) {
     if (m->fc_frames.entries[i].fc == fc) {
       /* swap with the last entry; keep the parallel arrays in sync */
       m->fc_frames.entries[i] = m->fc_frames.entries[m->fc_frames.len - 1u];

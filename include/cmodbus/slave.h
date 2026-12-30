@@ -309,6 +309,12 @@ typedef struct {
   void* user;
 } mb_slave_custom_fc_t;
 
+/* Slave custom FC registry capacity and error semantics are the same as
+   mb_master_register_fc (master.h): at most MB_CONF_CUSTOM_FC_MAX (default
+   8, mb_config.h) distinct FCs per instance, full registry rejects a new FC
+   with MB_ERR_NO_MEMORY (no side effects), re-registering an existing FC
+   updates it. NULL custom/handler, or variable req_len (-1) without
+   frame_len on RTU, fails with MB_ERR_INVALID. */
 mb_err_t mb_slave_on_custom_fc(mb_slave_t*, uint8_t fc,
                                const mb_slave_custom_fc_t*);
 void mb_slave_off_custom_fc(mb_slave_t*, uint8_t fc);

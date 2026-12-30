@@ -31,3 +31,25 @@ target_include_directories(test_internal PRIVATE
   ${PROJECT_SOURCE_DIR}/src
 )
 add_test(NAME internal COMMAND test_internal)
+
+# Custom-FC capacity-knob variants: compile the library sources directly with
+# non-default MB_CONF_CUSTOM_FC_MAX instead of linking libcmodbus (which was
+# built with the default capacity). Exercises the min/max limits, len = 256
+# and slot indices past 255 that the default 8-entry build cannot reach.
+function(add_custom_fc_capacity_test name cap)
+  add_executable(${name} test_custom_fc_capacity.c ${CMODBUS_SOURCES})
+  set_target_properties(${name} PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+  target_compile_definitions(${name} PRIVATE
+    MB_CONF_CUSTOM_FC_MAX=${cap}
+    CAP_TEST_EXPECT_MAX=${cap}
+  )
+  target_include_directories(${name} PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+    ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/third_party/greatest
+  )
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+add_custom_fc_capacity_test(test_custom_fc_cap_min 1)
+add_custom_fc_capacity_test(test_custom_fc_cap_max 256)

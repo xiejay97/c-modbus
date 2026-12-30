@@ -127,7 +127,7 @@ TEST slave_create_arena_exact_fit_and_shortfall(void) {
   const size_t need = mb_slave_sizeof(&o);
   ASSERT(need > 0u);
 
-  TK_ARENA_DEF(block, 16384);
+  TK_ARENA_DEF(block, 16384u + (128u * (size_t)MB_CONF_CUSTOM_FC_MAX));
   ASSERT(need <= sizeof block);
 
   o.memory = block;
@@ -2335,8 +2335,46 @@ TEST slave_custom_fcxdispatch_rtu(void) {
   PASS();
 }
 
-/* contract: slave.h:275 — addr_ranges drives check_addr for a custom FC;
- * a denial gates the request before the handler */
+/* contract: slave.h — the custom FC registry holds MB_CONF_CUSTOM_FC_MAX
+ * distinct FCs (default 8, mb_config.h); once full, a NEW FC fails with
+ * MB_ERR_NO_MEMORY without side effects, updating an existing FC still
+ * returns MB_OK, and off_custom_fc / off_all_custom_fc free slots */
+TEST slave_custom_fc_registry_full(void) {
+  sfix_t f;
+  sfix_init(&f);
+  mb_slave_opts_t o;
+  sfix_opts(&f, &o);
+  mb_slave_t* s = NULL;
+  ASSERT_EQ(MB_OK, mb_slave_create(&o, &s));
+
+  cfcxrec_t rec;
+  memset(&rec, 0, sizeof rec);
+  const mb_slave_custom_fc_t cfc = {
+      .handler = cfcxhandler,
+      .req_len = 2,
+      .resp_len = 2,
+      .user = &rec,
+  };
+  for (uint16_t k = 0u; k < MB_CONF_CUSTOM_FC_MAX; k++) {
+    ASSERT_EQ(MB_OK, mb_slave_on_custom_fc(s, (uint8_t)k, &cfc));
+  }
+  ASSERT_EQ(MB_OK, mb_slave_on_custom_fc(s, 0u, &cfc)); /* update when full */
+#if MB_CONF_CUSTOM_FC_MAX < 256
+  const uint8_t extra_fc = (uint8_t)MB_CONF_CUSTOM_FC_MAX; /* not registered */
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_on_custom_fc(s, extra_fc, &cfc));
+
+  mb_slave_off_custom_fc(s, 0u);
+  ASSERT_EQ(MB_OK, mb_slave_on_custom_fc(s, extra_fc, &cfc));
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_on_custom_fc(s, 0u, &cfc));
+
+  mb_slave_off_custom_fc(s, extra_fc);
+  ASSERT_EQ(MB_OK, mb_slave_on_custom_fc(s, 0u, &cfc));
+#endif
+  mb_slave_off_all_custom_fc(s);
+  ASSERT_EQ(MB_OK, mb_slave_on_custom_fc(s, 0u, &cfc)); /* room again */
+  mb_slave_destroy(s);
+  PASS();
+}
 #if MB_CONF_PROTO_TCP
 TEST slave_custom_fcxaddr_ranges_gate(void) {
   sfix_t f;
@@ -2765,6 +2803,7 @@ SUITE(slave_suite) {
   RUN_TEST(slave_custom_fcxdedup_byte_identity_default);
 #endif
   RUN_TEST(slave_custom_fcxdispatch_rtu);
+  RUN_TEST(slave_custom_fc_registry_full);
 #if MB_CONF_PROTO_TCP
   RUN_TEST(slave_custom_fcxaddr_ranges_gate);
 #endif

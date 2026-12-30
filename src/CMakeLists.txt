@@ -1,16 +1,6 @@
 # Library target: public entry points (master.c / slave.c) plus the internal
-# building blocks (internal/*.c; umbrella header internal.h)
-add_library(cmodbus STATIC
-  master.c
-  slave.c
-  internal/timer.c
-  internal/pool.c
-  internal/crc.c
-  internal/pack.c
-  internal/proto_rtu.c
-  internal/proto_tcp.c
-  internal/proto_ascii.c
-)
+# building blocks (internal/*.c; list shared via CMODBUS_SOURCES at top level)
+add_library(cmodbus STATIC ${CMODBUS_SOURCES})
 
 # C11 is a property of the library itself — never a global, so embedding via
 # add_subdirectory does not leak our flags into the consumer's targets

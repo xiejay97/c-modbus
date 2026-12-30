@@ -41,6 +41,7 @@
 #include <stdint.h>
 
 #include "cmodbus/base.h"
+#include "cmodbus/mb_config.h"
 
 typedef struct mbi_proto mbi_proto_t;
 
@@ -132,11 +133,11 @@ typedef struct {
   void* user;
 } mbi_fc_frame_t;
 
-#define MBI_CUSTOM_FC_MAX 8u
-
+/* Registry capacity comes from mb_config.h (MB_CONF_CUSTOM_FC_MAX, range
+ * 1..256); len is uint16_t so a full 256-entry table is representable. */
 typedef struct {
-  mbi_fc_frame_t entries[MBI_CUSTOM_FC_MAX];
-  uint8_t len;
+  mbi_fc_frame_t entries[MB_CONF_CUSTOM_FC_MAX];
+  uint16_t len;
 } mbi_fc_frames_t;
 
 #endif /* CMODBUS_INTERNAL_PROTO_H */

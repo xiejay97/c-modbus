@@ -84,7 +84,7 @@ static int rtu_predict(const mbi_proto_rtu_t* r, const uint8_t* buf,
                        size_t len) {
   const uint8_t fc = buf[1];
   /* custom FCs take precedence (njs consults the registry first) */
-  for (uint8_t i = 0u; i < r->custom_fcs->len; i++) {
+  for (uint16_t i = 0u; i < r->custom_fcs->len; i++) {
     const mbi_fc_frame_t* c = &r->custom_fcs->entries[i];
     if (c->fc == fc) {
       if (c->fixed_pdu_len >= 0) {

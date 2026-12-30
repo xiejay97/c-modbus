@@ -154,7 +154,8 @@ TEST master_sizeof_matches_arena_requirement(void) {
   const size_t need = mb_master_sizeof(&o);
   ASSERT(need > 0u);
 
-  TK_ARENA_DEF(buf, 4096);
+  /* arena sized with headroom for the configured custom-FC table */
+  TK_ARENA_DEF(buf, 4096u + (64u * (size_t)MB_CONF_CUSTOM_FC_MAX));
   ASSERT(need <= sizeof buf);
   memset(buf, 0xaa, sizeof buf); /* poison: failure must not write */
 
@@ -1755,8 +1756,10 @@ TEST master_custom_fc_unregister_reverts_framing(void) {
   PASS();
 }
 
-/* contract: the registry is bounded (internal/proto.h MBI_CUSTOM_FC_MAX);
- * the 9th registration fails without disturbing the rest */
+/* contract: master.h — the custom-FC registry holds MB_CONF_CUSTOM_FC_MAX
+ * distinct FCs (default 8, mb_config.h); once full, registering a NEW FC
+ * fails with MB_ERR_NO_MEMORY without side effects, while updating an
+ * already-registered FC still returns MB_OK; unregistering frees a slot */
 TEST master_custom_fc_registry_full(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1772,14 +1775,25 @@ TEST master_custom_fc_registry_full(void) {
       .fingerprint = NULL,
       .user = NULL,
   };
-  for (uint8_t i = 0u; i < 8u; i++) {
-    ASSERT_EQ(MB_OK, mb_master_register_fc(m, (uint8_t)(0x41u + i), &reg));
+  /* fc values 0..CAP-1 are pairwise distinct for any CAP in 1..256 */
+  for (uint16_t k = 0u; k < MB_CONF_CUSTOM_FC_MAX; k++) {
+    ASSERT_EQ(MB_OK, mb_master_register_fc(m, (uint8_t)k, &reg));
   }
-  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_master_register_fc(m, 0x50u, &reg));
-  /* replacing an existing entry still works when full */
-  ASSERT_EQ(MB_OK, mb_master_register_fc(m, 0x41u, &reg));
+  ASSERT_EQ(MB_OK, mb_master_register_fc(m, 0u, &reg)); /* update when full */
+#if MB_CONF_CUSTOM_FC_MAX < 256
+  const uint8_t extra_fc = (uint8_t)MB_CONF_CUSTOM_FC_MAX; /* not registered */
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_master_register_fc(m, extra_fc, &reg));
+
+  /* free one slot: the new FC takes it, and the old FC becomes new again */
+  mb_master_unregister_fc(m, 0u);
+  ASSERT_EQ(MB_OK, mb_master_register_fc(m, extra_fc, &reg));
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_master_register_fc(m, 0u, &reg));
+
+  mb_master_unregister_fc(m, extra_fc);
+  ASSERT_EQ(MB_OK, mb_master_register_fc(m, 0u, &reg));
+#endif
   mb_master_unregister_all_fc(m);
-  ASSERT_EQ(MB_OK, mb_master_register_fc(m, 0x50u, &reg)); /* room again */
+  ASSERT_EQ(MB_OK, mb_master_register_fc(m, 0u, &reg)); /* room again */
   mb_master_destroy(m);
   PASS();
 }

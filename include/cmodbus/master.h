@@ -278,6 +278,12 @@ typedef struct {
   void* user;
 } mb_master_custom_fc_t;
 
+/* Custom FC registry: up to MB_CONF_CUSTOM_FC_MAX (default 8, mb_config.h)
+   distinct custom FCs per instance. Registering a NEW FC when full fails
+   with MB_ERR_NO_MEMORY and leaves the registry unchanged; re-registering an
+   already-registered FC always updates it and returns MB_OK. Unregistering
+   frees a slot for a new FC. NULL descriptor, or variable-length resp_len
+   (-1) without frame_len on RTU, fails with MB_ERR_INVALID. */
 mb_err_t mb_master_register_fc(mb_master_t*, uint8_t fc,
                                const mb_master_custom_fc_t*);
 void mb_master_unregister_fc(mb_master_t*, uint8_t fc);

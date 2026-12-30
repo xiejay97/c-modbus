@@ -163,7 +163,7 @@ struct mb_slave {
                             size_t pdu_len, void* user);
     int resp_len;
     void* user;
-  } fc_handlers[MBI_CUSTOM_FC_MAX];
+  } fc_handlers[MB_CONF_CUSTOM_FC_MAX];
 };
 
 /* ---- Sizing: response pool / queue counts from the queue strategy
@@ -517,7 +517,7 @@ static bool is_standard_fc(uint8_t fc) {
 }
 
 static int fc_index(const mb_slave_t* s, uint8_t fc) {
-  for (uint8_t i = 0u; i < s->fc_frames.len; i++) {
+  for (uint16_t i = 0u; i < s->fc_frames.len; i++) {
     if (s->fc_frames.entries[i].fc == fc) {
       return (int)i;
     }
@@ -1573,12 +1573,12 @@ mb_err_t mb_slave_on_custom_fc(mb_slave_t* s, uint8_t fc,
       custom->frame_len == NULL) {
     return MB_ERR_INVALID;
   }
-  uint8_t i = 0u;
+  uint16_t i = 0u;
   while (i < s->fc_frames.len && s->fc_frames.entries[i].fc != fc) {
     i++;
   }
   if (i == s->fc_frames.len) {
-    if (s->fc_frames.len >= MBI_CUSTOM_FC_MAX) {
+    if (s->fc_frames.len >= MB_CONF_CUSTOM_FC_MAX) {
       return MB_ERR_NO_MEMORY;
     }
     s->fc_frames.len++;
@@ -1604,7 +1604,7 @@ mb_err_t mb_slave_on_custom_fc(mb_slave_t* s, uint8_t fc,
 
 void mb_slave_off_custom_fc(mb_slave_t* s, uint8_t fc) {
 #if MB_CONF_SLAVE
-  for (uint8_t i = 0u; i < s->fc_frames.len; i++) {
+  for (uint16_t i = 0u; i < s->fc_frames.len; i++) {
     if (s->fc_frames.entries[i].fc == fc) {
       /* swap with the last entry; keep the parallel arrays in sync */
       s->fc_frames.entries[i] = s->fc_frames.entries[s->fc_frames.len - 1u];

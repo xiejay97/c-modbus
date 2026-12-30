@@ -295,7 +295,10 @@ so far (`buf` starts at the unit byte; return >0 = total length incl. unit +
 PDU + CRC, 0 = need more bytes, -1 = undeterminable); registration without it
 fails `MB_ERR_INVALID`. `fingerprint`: custom dedup identity for
 `MB_QUEUE_DEDUPLICATE` (e.g. excluding volatile payload bytes); NULL =
-byte-identity default hash over unit+fc+PDU.
+byte-identity default hash over unit+fc+PDU. The registry holds up to
+`MB_CONF_CUSTOM_FC_MAX` distinct custom FCs (default `8`): when full,
+registering a new FC fails with `MB_ERR_NO_MEMORY` and no side effects,
+while re-registering an existing FC updates it and returns `MB_OK`.
 
 ### Diagnostics
 
@@ -541,7 +544,7 @@ typedef struct {
   void* user;
 } mb_slave_custom_fc_t;
 
-mb_slave_on_custom_fc(s, fc, &custom);
+mb_slave_on_custom_fc(s, fc, &custom);   /* MB_OK / MB_ERR_INVALID / MB_ERR_NO_MEMORY (registry full) */
 mb_slave_off_custom_fc(s, fc);
 mb_slave_off_all_custom_fc(s);
 ```
@@ -549,7 +552,9 @@ mb_slave_off_all_custom_fc(s);
 The handler owns the req like any store handler (`mb_slave_req_pdu` carries
 the raw payload; complete via `mb_slave_reply*`). `frame_len` semantics are
 the same as the master side, but keyed on `req_len` (the slave decodes
-requests). Registering a standard FC number affects framing/fingerprint/
+requests). Registry capacity, full-registry `MB_ERR_NO_MEMORY` behavior
+and updates-to-existing-FC semantics match `mb_master_register_fc`.
+Registering a standard FC number affects framing/fingerprint/
 `addr_ranges` only — dispatch keeps preferring the built-in store handlers
 (matching the njs `_handleFC` switch), while the access gates consult the
 registration first (matching njs `runCheckAddress`).
@@ -583,6 +588,21 @@ never change, a disabled feature fails at `create` with `MB_ERR_INVALID`, and
 The first line of defense is the linker, not these macros: build with
 `-ffunction-sections -fdata-sections` and link with `-Wl,--gc-sections`.
 
+### Capacity limits
+
+Capacity limits are not on/off switches: they size fixed internal tables
+inside the opaque instance, so public headers and opts structs never change
+and `mb_xxx_sizeof()` always reflects the chosen value. Override with `-D`
+(`#ifndef`-guarded in `mb_config.h`).
+
+| Knob | Default | Range | Meaning |
+|---|---|---|---|
+| `MB_CONF_CUSTOM_FC_MAX` | `8` | `1..256` | max distinct custom FCs registered per master or slave instance. Full registry: registering a new FC fails `MB_ERR_NO_MEMORY` (no side effects), updating an already-registered FC still returns `MB_OK`; `unregister` / `off` frees a slot. |
+
+`MB_CONF_CUSTOM_FC_MAX = 0` or values above `256` fail at compile time with
+`#error` (not registering any custom FC already costs nothing at runtime;
+FC is one byte so at most 256 distinct values exist).
+
 ---
 
 ## Reference tables
@@ -599,7 +619,7 @@ The first line of defense is the linker, not these macros: build with
 | `MB_ERR_INVALID` | bad argument; or reply on an aborted slave req |
 | `MB_ERR_EXCEPTION` | peer returned an exception frame; code in `resp->exception_code` |
 | `MB_ERR_DENIED` | a local access gate rejected the request (master) |
-| `MB_ERR_NO_MEMORY` | caller-provided arena too small at create |
+| `MB_ERR_NO_MEMORY` | caller-provided arena too small at create, or custom-FC registry full at registration (no side effects) |
 
 ### Modbus exception codes (`mb_exc_t`)
 

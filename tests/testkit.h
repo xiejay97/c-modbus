@@ -123,7 +123,7 @@ typedef struct {
 
 /* Defines an arena backing block with the alignment the library promises
  * to plan against (master.h: max_align_t). */
-#define TK_ARENA_DEF(name, bytes) TK_ALIGNAS(TK_MAX_ALIGN) uint8_t name[bytes]
+#define TK_ARENA_DEF(name, bytes) TK_ALIGNAS(TK_MAX_ALIGN) uint8_t name[(bytes)]
 
 typedef struct {
   uint8_t* base;
