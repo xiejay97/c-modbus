@@ -49,6 +49,7 @@ static void sfix_opts(sfix_t* f, mb_slave_opts_t* o) {
 /* contract: slave.h mb_slave_create — the minimal valid configuration
  * (transport + proto + clock) creates; destroy on an idle instance fires
  * no callbacks */
+#if MB_CONF_PROTO_RTU
 TEST slave_create_minimal_ok(void) {
   sfix_t f;
   sfix_init(&f);
@@ -63,9 +64,11 @@ TEST slave_create_minimal_ok(void) {
   ASSERT_EQ(0u, f.tp.writes);
   PASS();
 }
+#endif
 
 /* contract: slave.h mb_slave_create — create validates required fields; on
  * failure *out is not written (slave.h:64-66) */
+#if MB_CONF_PROTO_RTU
 TEST slave_create_rejects_missing_required_fields(void) {
   sfix_t f;
   sfix_init(&f);
@@ -88,9 +91,11 @@ TEST slave_create_rejects_missing_required_fields(void) {
   ASSERT_EQ(MB_ERR_INVALID, mb_slave_create(NULL, &s));
   PASS();
 }
+#endif
 
 /* contract: base.h:96-97 — frame_gap_us != 0 && frame_gap_us <
  * inter_char_timeout_us fails create with MB_ERR_INVALID */
+#if MB_CONF_PROTO_RTU
 TEST slave_create_validates_rtu_timing_relation(void) {
   sfix_t f;
   sfix_init(&f);
@@ -102,8 +107,10 @@ TEST slave_create_validates_rtu_timing_relation(void) {
   ASSERT_EQ(MB_ERR_INVALID, mb_slave_create(&o, &s));
   PASS();
 }
+#endif
 
 /* contract: base.h:119-121 + slave.h:39 — CONCURRENT requires TCP */
+#if MB_CONF_PROTO_RTU
 TEST slave_create_rejects_concurrent_on_rtu(void) {
   sfix_t f;
   sfix_init(&f);
@@ -114,10 +121,12 @@ TEST slave_create_rejects_concurrent_on_rtu(void) {
   ASSERT_EQ(MB_ERR_INVALID, mb_slave_create(&o, &s));
   PASS();
 }
+#endif
 
 /* contract: slave.h:56-57,62-66 — a caller arena sized exactly
  * mb_slave_sizeof() creates; one byte short fails with MB_ERR_NO_MEMORY
  * and leaves the arena untouched (no side effects) */
+#if MB_CONF_PROTO_RTU
 TEST slave_create_arena_exact_fit_and_shortfall(void) {
   sfix_t f;
   sfix_init(&f);
@@ -142,8 +151,10 @@ TEST slave_create_arena_exact_fit_and_shortfall(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:62 — mb_slave_sizeof is a pure function of opts */
+#if MB_CONF_PROTO_RTU
 TEST slave_sizeof_grows_with_queue_len(void) {
   sfix_t f;
   sfix_init(&f);
@@ -158,6 +169,7 @@ TEST slave_sizeof_grows_with_queue_len(void) {
   ASSERT(large > small);
   PASS();
 }
+#endif
 
 /* ---- Store recording fixture: a unit store that logs every call ---- */
 typedef struct {
@@ -212,6 +224,7 @@ static void store_read_holding(void* ctx, mb_slave_req_t* req, uint16_t addr,
 /* contract: slave.h:87-106 — a registered unit's store receives a decoded
  * FC3 request; the reply is written to the wire as unit + FC + PDU + CRC.
  * Known wire vectors shared with the master-side tests. */
+#if MB_CONF_PROTO_RTU
 TEST slave_fc3_happy_path(void) {
   sfix_t f;
   sfix_init(&f);
@@ -253,9 +266,11 @@ TEST slave_fc3_happy_path(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:103 — add_unit rejects unit 0 / >247 / NULL store;
  * re-adding replaces the store (slave.h:101-102) */
+#if MB_CONF_PROTO_RTU
 TEST slave_add_unit_validation_and_replace(void) {
   sfix_t f;
   sfix_init(&f);
@@ -289,10 +304,12 @@ TEST slave_add_unit_validation_and_replace(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:87-92 — a unicast request for an unknown unit is
  * answered with exception MB_EXC_GATEWAY_PATH_UNAVAILABLE (0x0A) and
  * reported via on_exception_reply (matching njs _processFrame) */
+#if MB_CONF_PROTO_RTU
 TEST slave_unknown_unit_gets_0x0a(void) {
   sfix_t f;
   sfix_init(&f);
@@ -313,6 +330,7 @@ TEST slave_unknown_unit_gets_0x0a(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* ---- 4.1.4: PDU validation + exception-code ordering ---- */
 
@@ -321,6 +339,7 @@ TEST slave_unknown_unit_gets_0x0a(void) {
  * _handleFC* ceilings: FC1/2 1..2000, FC3/4 1..125, FC5 value
  * 0xFF00/0x0000, FC8 sub-function 0x0000, FC15 <=1968 + byteCount match,
  * FC16 <=123, FC23 write <=121) */
+#if MB_CONF_PROTO_RTU
 TEST slave_pdu_validation_fires_0x03(void) {
   sfix_t f;
   sfix_init(&f);
@@ -362,10 +381,12 @@ TEST slave_pdu_validation_fires_0x03(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:172-174 — a NULL handler is answered with
  * MB_EXC_ILLEGAL_FUNCTION (0x01), AFTER the shape check (a malformed PDU
  * to a missing handler still yields 0x03; slave.h:180-182) */
+#if MB_CONF_PROTO_RTU
 TEST slave_null_handler_gets_0x01_after_shape(void) {
   sfix_t f;
   sfix_init(&f);
@@ -400,6 +421,7 @@ TEST slave_null_handler_gets_0x01_after_shape(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:176-182 + njs _processFrame — a frame with several
  * faults takes the FIRST verdict in the fixed order: unsupported FC
@@ -490,6 +512,7 @@ typedef struct {
   mb_err_t reply_err;
 } allfcxrec_t;
 
+#if MB_CONF_PROTO_RTU
 static void allfcxcommon(allfcxrec_t* r, mb_slave_req_t* req, uint8_t fc,
                          uint16_t addr) {
   r->total++;
@@ -497,7 +520,9 @@ static void allfcxcommon(allfcxrec_t* r, mb_slave_req_t* req, uint8_t fc,
   r->addr = addr;
   r->unit = mb_slave_req_unit(req);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static mb_err_t allfcxreply_echo(allfcxrec_t* r, mb_slave_req_t* req,
                                  size_t len) {
   /* echo the request PDU prefix (write-FC responses) */
@@ -509,7 +534,9 @@ static mb_err_t allfcxreply_echo(allfcxrec_t* r, mb_slave_req_t* req,
   r->reply_err = mb_slave_reply(req, len);
   return r->reply_err;
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_read_bits(void* ctx, mb_slave_req_t* req, uint16_t addr,
                         uint16_t count) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -521,7 +548,9 @@ static void h_read_bits(void* ctx, mb_slave_req_t* req, uint16_t addr,
   memset(buf + 1, 0, bc);
   r->reply_err = mb_slave_reply(req, 1u + bc);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_read_regs(void* ctx, mb_slave_req_t* req, uint16_t addr,
                         uint16_t count) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -535,7 +564,9 @@ static void h_read_regs(void* ctx, mb_slave_req_t* req, uint16_t addr,
   }
   r->reply_err = mb_slave_reply(req, 1u + (2u * count));
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_write_coil(void* ctx, mb_slave_req_t* req, uint16_t addr,
                          bool on) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -543,7 +574,9 @@ static void h_write_coil(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->on = (uint8_t)on;
   allfcxreply_echo(r, req, 4u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                         uint16_t value) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -551,14 +584,18 @@ static void h_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->value = value;
   allfcxreply_echo(r, req, 4u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_diag(void* ctx, mb_slave_req_t* req, uint16_t data) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
   allfcxcommon(r, req, 0x08, 0u);
   r->value = data;
   allfcxreply_echo(r, req, 4u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_write_multi_coils(void* ctx, mb_slave_req_t* req, uint16_t addr,
                                 const uint8_t* bits, uint16_t count) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -569,7 +606,9 @@ static void h_write_multi_coils(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->nbits = bc;
   allfcxreply_echo(r, req, 4u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_write_multi_regs(void* ctx, mb_slave_req_t* req, uint16_t addr,
                                const uint16_t* values, uint16_t count) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -581,7 +620,9 @@ static void h_write_multi_regs(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->nvalues = count;
   allfcxreply_echo(r, req, 4u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_report_server_id(void* ctx, mb_slave_req_t* req) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
   allfcxcommon(r, req, 0x11, 0u);
@@ -593,7 +634,9 @@ static void h_report_server_id(void* ctx, mb_slave_req_t* req) {
   buf[2] = 0xffu;
   r->reply_err = mb_slave_reply(req, 3u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_mask_write(void* ctx, mb_slave_req_t* req, uint16_t addr,
                          uint16_t and_mask, uint16_t or_mask) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -602,7 +645,9 @@ static void h_mask_write(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->or_mask = or_mask;
   allfcxreply_echo(r, req, 6u);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_readwrite(void* ctx, mb_slave_req_t* req, uint16_t read_addr,
                         uint16_t read_count, uint16_t write_addr,
                         const uint16_t* values, uint16_t write_count) {
@@ -623,7 +668,9 @@ static void h_readwrite(void* ctx, mb_slave_req_t* req, uint16_t read_addr,
   }
   r->reply_err = mb_slave_reply(req, 1u + (2u * read_count));
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void h_read_device_id(void* ctx, mb_slave_req_t* req, uint8_t read_code,
                              uint8_t object_id) {
   allfcxrec_t* r = (allfcxrec_t*)ctx;
@@ -641,11 +688,13 @@ static void h_read_device_id(void* ctx, mb_slave_req_t* req, uint8_t read_code,
   buf[5] = 0x00u;
   r->reply_err = mb_slave_reply(req, 6u);
 }
+#endif
 
 /* contract: slave.h:183-233 — every store handler receives the parsed
  * request arguments (FC15 packed bits / FC16+23 parsed values borrowed
  * inside the callback); responses hit the wire byte-exactly. Frames are
  * the V1.1b3 examples shared with the master-side tests. */
+#if MB_CONF_PROTO_RTU
 TEST slave_all_fcxdispatch(void) {
   sfix_t f;
   sfix_init(&f);
@@ -773,12 +822,14 @@ TEST slave_all_fcxdispatch(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* ---- 4.2: response pool + exactly-once ---- */
 
 /* contract: slave.h:160-166 — mb_slave_resp_buf hands the handler a
  * zero-copy slot whose cap is EXACTLY the largest spec-legal response to
  * this req; bytes written there are the bytes on the wire */
+#if MB_CONF_PROTO_RTU
 TEST slave_resp_buf_exact_caps(void) {
   sfix_t f;
   sfix_init(&f);
@@ -807,11 +858,13 @@ TEST slave_resp_buf_exact_caps(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:157-169 — every req settles exactly once: after a
  * reply, any further reply/reply_exception is MB_ERR_INVALID; an
  * over-cap length is rejected WITHOUT settling (the handler still owns
  * the req) */
+#if MB_CONF_PROTO_RTU
 TEST slave_reply_exactly_once(void) {
   sfix_t f;
   sfix_init(&f);
@@ -851,9 +904,11 @@ TEST slave_reply_exactly_once(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:149-169 — a handler may hold the req and complete it
  * later; the accessors stay valid until settlement */
+#if MB_CONF_PROTO_RTU
 TEST slave_async_completion(void) {
   sfix_t f;
   sfix_init(&f);
@@ -900,12 +955,14 @@ TEST slave_async_completion(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:90-97 + base.h core contract 5 — reset kills every
  * pending req without notification (the caller knows; the library never
  * kills reqs on its own); a reply afterwards is MB_ERR_INVALID; the slot
  * is then reusable (a fresh request dispatches and completes normally).
  * Queued frames are dropped silently. */
+#if MB_CONF_PROTO_RTU
 TEST slave_abort_on_reset_and_slot_reuse(void) {
   sfix_t f;
   sfix_init(&f);
@@ -947,6 +1004,7 @@ TEST slave_abort_on_reset_and_slot_reuse(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* ---- audit recorder ---- */
 typedef struct {
@@ -961,6 +1019,7 @@ typedef struct {
   mb_err_t write_failed_err;
 } audit_rec_t;
 
+#if MB_CONF_PROTO_RTU
 static void audit_on_exception(mb_slave_t* s, uint8_t unit, uint8_t fc,
                                uint8_t exc_code, const uint8_t* pdu,
                                size_t pdu_len, uint16_t transaction,
@@ -975,7 +1034,9 @@ static void audit_on_exception(mb_slave_t* s, uint8_t unit, uint8_t fc,
   r->exc_fc = fc;
   r->exc_code = exc_code;
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void audit_on_denied(mb_slave_t* s, mb_audit_denial_t kind, uint8_t unit,
                             uint8_t fc, const uint8_t* pdu, size_t pdu_len,
                             uint16_t transaction, void* user) {
@@ -989,7 +1050,9 @@ static void audit_on_denied(mb_slave_t* s, mb_audit_denial_t kind, uint8_t unit,
   r->denied_kind = kind;
   r->denied_unit = unit;
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static void audit_on_write_failed(mb_slave_t* s, uint8_t unit, uint8_t fc,
                                   const uint8_t* frame, size_t len,
                                   mb_err_t err, uint16_t transaction,
@@ -1004,6 +1067,7 @@ static void audit_on_write_failed(mb_slave_t* s, uint8_t unit, uint8_t fc,
   r->write_failed_calls++;
   r->write_failed_err = err;
 }
+#endif
 
 /* ---- broadcast write recorder (per-unit ctx distinguishes the unit) ---- */
 typedef struct {
@@ -1014,6 +1078,7 @@ typedef struct {
   uint8_t my_unit;  /* the unit this store is registered as */
 } bc_rec_t;
 
+#if MB_CONF_PROTO_RTU
 static void bc_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                          uint16_t value) {
   bc_rec_t* r = (bc_rec_t*)ctx;
@@ -1023,12 +1088,14 @@ static void bc_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->req_unit = mb_slave_req_unit(req);
   (void)mb_slave_reply(req, 4u); /* settle cheaply inside the handler */
 }
+#endif
 
 /* ---- 4.3.1: queue strategies ---- */
 
 /* contract: slave.h:97-100 + base.h:122-124 — DROP_STALE: a new arrival
  * supersedes every queued frame; the pruning is SILENT (no TX, no
  * callback — the frame was never dispatched) */
+#if MB_CONF_PROTO_RTU
 TEST slave_drop_stale_prunes_silently(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1063,8 +1130,10 @@ TEST slave_drop_stale_prunes_silently(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: base.h:126 — FIFO: queued frames dispatch in arrival order */
+#if MB_CONF_PROTO_RTU
 TEST slave_fifo_order(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1111,10 +1180,12 @@ TEST slave_fifo_order(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: base.h:127-128 — DEDUPLICATE: a queued frame with the same
  * ADU fingerprint as a new arrival is pruned (silently); distinct frames
  * stay queued */
+#if MB_CONF_PROTO_RTU
 TEST slave_dedup_prunes_same_fingerprint(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1161,10 +1232,12 @@ TEST slave_dedup_prunes_same_fingerprint(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:97-100 — dispatch-queue overflow answers a unicast
  * request with exception MB_EXC_SERVER_DEVICE_BUSY (0x06) and reports it
  * via on_exception_reply */
+#if MB_CONF_PROTO_RTU
 TEST slave_queue_overflow_gets_0x06(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1205,6 +1278,7 @@ TEST slave_queue_overflow_gets_0x06(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* ---- 4.3.3/4.3.4: broadcast fan-out ---- */
 
@@ -1212,6 +1286,7 @@ TEST slave_queue_overflow_gets_0x06(void) {
  * handlers of ALL registered units, every FC included; mb_slave_req_unit()
  * returns 0; nothing is ever answered. With no registered units it is a
  * no-op. */
+#if MB_CONF_PROTO_RTU
 TEST slave_broadcast_fans_out_to_all_units(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1255,9 +1330,11 @@ TEST slave_broadcast_fans_out_to_all_units(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:165-169 — reply/reply_exception on a broadcast req
  * frees the slot without TX and without on_exception_reply */
+#if MB_CONF_PROTO_RTU
 TEST slave_broadcast_reply_produces_nothing(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1301,6 +1378,7 @@ TEST slave_broadcast_reply_produces_nothing(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* ---- 4.4: access hooks + audit ---- */
 
@@ -1314,13 +1392,16 @@ typedef struct {
   uint8_t verdict; /* scripted return */
 } check_rec_t;
 
+#if MB_CONF_PROTO_RTU
 static uint8_t ck_unit(void* ctx, uint8_t unit) {
   check_rec_t* r = (check_rec_t*)ctx;
   r->calls++;
   r->unit = unit;
   return r->verdict;
 }
+#endif
 
+#if MB_CONF_PROTO_TCP || MB_CONF_PROTO_RTU
 static uint8_t ck_addr(void* ctx, uint8_t unit, mb_table_t table,
                        uint16_t start, uint16_t end) {
   check_rec_t* r = (check_rec_t*)ctx;
@@ -1331,7 +1412,9 @@ static uint8_t ck_addr(void* ctx, uint8_t unit, mb_table_t table,
   r->end = end;
   return r->verdict;
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static uint8_t ck_runtime(void* ctx, uint8_t unit, uint8_t fc,
                           const uint8_t* pdu, size_t len) {
   check_rec_t* r = (check_rec_t*)ctx;
@@ -1342,11 +1425,13 @@ static uint8_t ck_runtime(void* ctx, uint8_t unit, uint8_t fc,
   r->fc = fc;
   return r->verdict;
 }
+#endif
 
 /* contract: slave.h:107-115 + base.h:132-153 — check_unit runs at
  * dispatch; a coded denial replies that exception and is reported via
  * on_access_denied(MB_AUDIT_UNIT_DENIED); a silent denial sends nothing
  * but is still reported */
+#if MB_CONF_PROTO_RTU
 TEST slave_check_unit_coded_and_silent(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1397,10 +1482,12 @@ TEST slave_check_unit_coded_and_silent(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:107-115 — check_addr runs once per touched range
  * with [start, end] INCLUSIVE (base.h:165-166); a coded denial replies
  * the exception; the handler never runs */
+#if MB_CONF_PROTO_RTU
 TEST slave_check_addr_range_and_denial(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1447,11 +1534,13 @@ TEST slave_check_addr_range_and_denial(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:107-112 — broadcast gating: check_unit/check_addr
  * are called ONCE with unit 0; a denial is not answered but reported;
  * after passing, each unit's reply path runs check_runtime with the REAL
  * unit */
+#if MB_CONF_PROTO_RTU
 TEST slave_broadcast_gates_once_with_unit0(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1507,10 +1596,12 @@ TEST slave_broadcast_gates_once_with_unit0(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: base.h:147-149 + slave.h:107-115 — check_runtime runs after
  * the handler produced a successful response; a coded denial replaces the
  * response with the exception, a silent one suppresses it; both audit */
+#if MB_CONF_PROTO_RTU
 TEST slave_check_runtime_gates_response(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1557,9 +1648,11 @@ TEST slave_check_runtime_gates_response(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:139-142 — transport->write rejecting an encoded
  * response frame fires on_write_failed with the error */
+#if MB_CONF_PROTO_RTU
 TEST slave_write_failure_audited(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1593,6 +1686,7 @@ TEST slave_write_failure_audited(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* ---- 4.5: write-range lock (concurrent TCP only) ---- */
 #if MB_CONF_PROTO_TCP
@@ -1790,8 +1884,8 @@ TEST slave_write_lock_fc23_write_range_only(void) {
 /* contract: slave.h:53-62 — lock_ranges_max sizes the per-req write-lock
  * range storage under CONCURRENT (0 = default 1); reflected in
  * mb_slave_sizeof() */
-TEST slave_sizeof_grows_with_lock_ranges_max(void) {
 #if MB_CONF_PROTO_TCP
+TEST slave_sizeof_grows_with_lock_ranges_max(void) {
   sfix_t f;
   sfix_init(&f);
   mb_slave_opts_t o;
@@ -1810,9 +1904,9 @@ TEST slave_sizeof_grows_with_lock_ranges_max(void) {
   const size_t a = mb_slave_sizeof(&o);
   o.lock_ranges_max = 4u;
   ASSERT_EQ(a, mb_slave_sizeof(&o));
-#endif
   PASS();
 }
+#endif
 
 /* ---- 4.6: FC43 stateless encoder ---- */
 
@@ -2037,6 +2131,7 @@ typedef struct {
   int async;
 } cfcxrec_t;
 
+#if MB_CONF_PROTO_TCP || MB_CONF_PROTO_RTU
 static void cfcxhandler(void* ctx, mb_slave_req_t* req) {
   cfcxrec_t* r = (cfcxrec_t*)ctx;
   r->calls++;
@@ -2057,6 +2152,7 @@ static void cfcxhandler(void* ctx, mb_slave_req_t* req) {
     (void)mb_slave_reply(req, 2u);
   }
 }
+#endif
 
 /* custom-FC hooks (file scope): addr_ranges visits one holding-regs
  * range parsed from pdu[0..3]; fingerprint keys on pdu[0] */
@@ -2148,6 +2244,7 @@ TEST slave_write_lock_over_limit_ranges_locks_unit(void) {
  * FC registry takes precedence over the built-in standard-FC ranges: a
  * standard FC registered as custom WITHOUT addr_ranges bypasses check_addr
  * entirely; with addr_ranges the hook rules */
+#if MB_CONF_PROTO_TCP
 TEST slave_check_addr_registry_precedence(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2200,6 +2297,7 @@ TEST slave_check_addr_registry_precedence(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 #if MB_CONF_PROTO_TCP
 /* contract: slave.h:286-291 — a custom FC registered WITHOUT a fingerprint
@@ -2256,6 +2354,7 @@ TEST slave_custom_fcxdedup_byte_identity_default(void) {
 
 /* contract: slave.h:265-280 — registration requires a handler; on RTU a
  * variable-length request without frame_len fails with MB_ERR_INVALID */
+#if MB_CONF_PROTO_RTU
 TEST slave_custom_fcxregistration_validation(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2287,9 +2386,11 @@ TEST slave_custom_fcxregistration_validation(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:265-280 — a registered custom FC frames on RTU via
  * req_len and dispatches to its handler, which owns the req */
+#if MB_CONF_PROTO_RTU
 TEST slave_custom_fcxdispatch_rtu(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2334,11 +2435,13 @@ TEST slave_custom_fcxdispatch_rtu(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h — the custom FC registry holds MB_CONF_CUSTOM_FC_MAX
  * distinct FCs (default 8, mb_config.h); once full, a NEW FC fails with
  * MB_ERR_NO_MEMORY without side effects, updating an existing FC still
  * returns MB_OK, and off_custom_fc / off_all_custom_fc free slots */
+#if MB_CONF_PROTO_RTU
 TEST slave_custom_fc_registry_full(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2375,6 +2478,7 @@ TEST slave_custom_fc_registry_full(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 #if MB_CONF_PROTO_TCP
 TEST slave_custom_fcxaddr_ranges_gate(void) {
   sfix_t f;
@@ -2499,6 +2603,7 @@ TEST slave_three_protocol_matrix(void) {
   const mb_slave_store_t store = {.ctx = &rec,
                                   .read_holding = store_read_holding};
 
+#if MB_CONF_PROTO_RTU
   /* RTU */
   sfix_init(&f);
   sfix_opts(&f, &o);
@@ -2516,6 +2621,7 @@ TEST slave_three_protocol_matrix(void) {
   ASSERT_EQ(sizeof rtu_resp, f.tp.log_len);
   ASSERT_MEM_EQ(rtu_resp, f.tp.log, sizeof rtu_resp);
   mb_slave_destroy(s);
+#endif
 
 #if MB_CONF_PROTO_TCP
   /* TCP: the MBAP tid is echoed and readable via req_transaction */
@@ -2603,6 +2709,7 @@ typedef struct {
   uint8_t req_unit;
 } bca_rec_t;
 
+#if MB_CONF_PROTO_RTU
 static void bca_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                           uint16_t value) {
   (void)addr;
@@ -2612,11 +2719,13 @@ static void bca_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->req_unit = mb_slave_req_unit(req);
   r->req = req; /* async: settled by the test body */
 }
+#endif
 
 /* contract: slave.h:87-100 — a broadcast fan-out survives pool pressure:
  * with asynchronous handlers the fan-out continues as slots free up until
  * every registered unit has been served (non-concurrent pool = 1 req +
  * 1 fanout bookkeeping slot) */
+#if MB_CONF_PROTO_RTU
 TEST slave_broadcast_fanout_outlives_pool_pressure(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2658,9 +2767,11 @@ TEST slave_broadcast_fanout_outlives_pool_pressure(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* contract: slave.h:81-85 — reset flushes the framing state: a partial
  * frame buffered before reset does not corrupt the next frame */
+#if MB_CONF_PROTO_RTU
 TEST slave_reset_flushes_framing(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2686,10 +2797,16 @@ TEST slave_reset_flushes_framing(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 /* frame-error recorder (diag) */
+#if MB_CONF_PROTO_RTU
 static unsigned g_frame_errs;
+#endif
+#if MB_CONF_PROTO_RTU
 static mb_frame_err_t g_last_frame_err;
+#endif
+#if MB_CONF_PROTO_RTU
 static void rec_frame_error(mb_slave_t* s, mb_frame_err_t err,
                             const uint8_t* data, size_t len, void* user) {
   (void)s;
@@ -2699,10 +2816,12 @@ static void rec_frame_error(mb_slave_t* s, mb_frame_err_t err,
   g_frame_errs++;
   g_last_frame_err = err;
 }
+#endif
 
 /* contract: slave.h:77-80 — next_delay forwards the RTU layer's silence
  * deadline; pump drives the t3.5 expiry, whose frame error is a pure
  * notification (dispatched reqs are unaffected, slave.h:19-21) */
+#if MB_CONF_PROTO_RTU
 TEST slave_rtu_silence_deadline_and_frame_error(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2735,8 +2854,10 @@ TEST slave_rtu_silence_deadline_and_frame_error(void) {
 
   tk_clock_advance(&f.clock, 2000u);
   mb_slave_pump(s); /* t3.5 expiry: partial frame dropped with an error */
+#if MB_CONF_DIAG
   ASSERT_EQ(1u, g_frame_errs);
   ASSERT_EQ(MB_FRAME_ERR_T35_TIMEOUT, g_last_frame_err);
+#endif
 
   /* the in-flight req is unaffected: it still completes normally */
   ASSERT_EQ(MB_OK, mb_slave_reply(rec.last_req, 3u));
@@ -2746,8 +2867,10 @@ TEST slave_rtu_silence_deadline_and_frame_error(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 
 SUITE(slave_suite) {
+#if MB_CONF_PROTO_RTU
   RUN_TEST(slave_create_minimal_ok);
   RUN_TEST(slave_create_rejects_missing_required_fields);
   RUN_TEST(slave_create_validates_rtu_timing_relation);
@@ -2759,9 +2882,11 @@ SUITE(slave_suite) {
   RUN_TEST(slave_unknown_unit_gets_0x0a);
   RUN_TEST(slave_pdu_validation_fires_0x03);
   RUN_TEST(slave_null_handler_gets_0x01_after_shape);
+#endif
 #if MB_CONF_PROTO_TCP
   RUN_TEST(slave_exception_ordering_multi_fault);
 #endif
+#if MB_CONF_PROTO_RTU
   RUN_TEST(slave_all_fcxdispatch);
   RUN_TEST(slave_resp_buf_exact_caps);
   RUN_TEST(slave_reply_exactly_once);
@@ -2778,13 +2903,10 @@ SUITE(slave_suite) {
   RUN_TEST(slave_broadcast_gates_once_with_unit0);
   RUN_TEST(slave_check_runtime_gates_response);
   RUN_TEST(slave_write_failure_audited);
+#endif
 #if MB_CONF_PROTO_TCP
   RUN_TEST(slave_write_lock_serializes_overlap);
-#endif
-#if MB_CONF_PROTO_TCP
   RUN_TEST(slave_write_lock_allows_disjoint);
-#endif
-#if MB_CONF_PROTO_TCP
   RUN_TEST(slave_write_lock_fc23_write_range_only);
   RUN_TEST(slave_sizeof_grows_with_lock_ranges_max);
   RUN_TEST(slave_write_lock_over_limit_ranges_locks_unit);
@@ -2797,26 +2919,30 @@ SUITE(slave_suite) {
   RUN_TEST(slave_fc43_value_length_cap);
   RUN_TEST(slave_fc43_fragmentation);
   RUN_TEST(slave_fc43_cap_too_small);
+#if MB_CONF_PROTO_RTU
   RUN_TEST(slave_custom_fcxregistration_validation);
+#endif
 #if MB_CONF_PROTO_TCP
   RUN_TEST(slave_check_addr_registry_precedence);
   RUN_TEST(slave_custom_fcxdedup_byte_identity_default);
 #endif
+#if MB_CONF_PROTO_RTU
   RUN_TEST(slave_custom_fcxdispatch_rtu);
   RUN_TEST(slave_custom_fc_registry_full);
-#if MB_CONF_PROTO_TCP
-  RUN_TEST(slave_custom_fcxaddr_ranges_gate);
 #endif
 #if MB_CONF_PROTO_TCP
+  RUN_TEST(slave_custom_fcxaddr_ranges_gate);
   RUN_TEST(slave_custom_fcxfingerprint_dedup);
 #endif
   RUN_TEST(slave_three_protocol_matrix);
 #if MB_CONF_PROTO_TCP
   RUN_TEST(slave_concurrent_pool_full_gets_0x06);
 #endif
+#if MB_CONF_PROTO_RTU
   RUN_TEST(slave_broadcast_fanout_outlives_pool_pressure);
   RUN_TEST(slave_reset_flushes_framing);
   RUN_TEST(slave_rtu_silence_deadline_and_frame_error);
+#endif
 }
 
 #else

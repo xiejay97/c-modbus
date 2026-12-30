@@ -25,6 +25,8 @@
 #include "greatest.h"
 #include "testkit.h"
 
+#if MB_CONF_MASTER
+
 /* ---- Shared fixture: fake clock + scripted transport + opts builder ---- */
 typedef struct {
   tk_clock_t clock;
@@ -47,6 +49,7 @@ static void mfix_opts(mfix_t* f, mb_master_opts_t* o) {
 /* contract: master.h mb_master_create — the minimal valid configuration
  * (transport + proto + clock) creates; destroy on an idle instance fires
  * no callbacks */
+#if MB_CONF_PROTO_RTU
 TEST master_create_minimal_ok(void) {
   mfix_t f;
   mfix_init(&f);
@@ -61,9 +64,11 @@ TEST master_create_minimal_ok(void) {
   ASSERT_EQ(0u, f.tp.writes);
   PASS();
 }
+#endif
 
 /* contract: master.h — create validates required fields; on failure *out
  * is not written */
+#if MB_CONF_PROTO_RTU
 TEST master_create_rejects_missing_required_fields(void) {
   mfix_t f;
   mfix_init(&f);
@@ -86,10 +91,12 @@ TEST master_create_rejects_missing_required_fields(void) {
   ASSERT_EQ(MB_ERR_INVALID, mb_master_create(NULL, &m));
   PASS();
 }
+#endif
 
 /* contract: base.h:96-97 — frame_gap_us != 0 && frame_gap_us <
  * inter_char_timeout_us fails create with MB_ERR_INVALID (the njs "t3.5
  * cannot be less than t1.5" check) */
+#if MB_CONF_PROTO_RTU
 TEST master_create_validates_rtu_timing_relation(void) {
   mfix_t f;
   mfix_init(&f);
@@ -114,9 +121,11 @@ TEST master_create_validates_rtu_timing_relation(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:119-121 — MB_QUEUE_CONCURRENT requires proto==TCP
  * (a deliberate C tightening over njs) */
+#if MB_CONF_PROTO_RTU
 TEST master_create_rejects_concurrent_on_rtu(void) {
   mfix_t f;
   mfix_init(&f);
@@ -127,9 +136,11 @@ TEST master_create_rejects_concurrent_on_rtu(void) {
   ASSERT_EQ(MB_ERR_INVALID, mb_master_create(&o, &m));
   PASS();
 }
+#endif
 
 /* contract: master.h:57 — queue_len is always <=1 under DROP_STALE (the
  * library clamps, it does not reject) */
+#if MB_CONF_PROTO_RTU
 TEST master_create_drop_stale_clamps_queue_len(void) {
   mfix_t f;
   mfix_init(&f);
@@ -141,10 +152,12 @@ TEST master_create_drop_stale_clamps_queue_len(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:71-91 — mb_master_sizeof() reports the arena need;
  * create with exactly that block succeeds, one byte less fails with
  * MB_ERR_NO_MEMORY and leaves the caller's block untouched */
+#if MB_CONF_PROTO_RTU
 TEST master_sizeof_matches_arena_requirement(void) {
   mfix_t f;
   mfix_init(&f);
@@ -174,6 +187,7 @@ TEST master_sizeof_matches_arena_requirement(void) {
   mb_master_destroy(m); /* does not free caller memory (no crash) */
   PASS();
 }
+#endif
 
 /* ================= slices 1.6/1.7 — request lifecycle ================= */
 
@@ -208,16 +222,25 @@ static void resp_cb(mb_master_t* m, mb_master_req_t* req, mb_err_t err,
 }
 
 /* request frames (CRC-valid) */
+#if MB_CONF_PROTO_RTU
 static const uint8_t req_c[] = {0x03, 0x03, 0x00, 0x00, 0x00,
                                 0x01, 0x85, 0xe8}; /* u3 rd holding 0..1 */
+#endif
+#if MB_CONF_PROTO_RTU
 static const uint8_t resp_a[] = {0x01, 0x03, 0x02, 0x00, 0x2b, 0xf8, 0x5b};
+#endif
+#if MB_CONF_PROTO_RTU
 static const uint8_t resp_b[] = {0x02, 0x03, 0x02, 0x00, 0x2b, 0xbc, 0x5b};
+#endif
+#if MB_CONF_PROTO_RTU
 static const uint8_t resp_c[] = {0x03, 0x03, 0x02, 0x00, 0x2b, 0x81, 0x9b};
+#endif
 
 /* contract: master.h settlement — a matched, consistent response settles
  * the in-flight request exactly once with MB_OK and the raw PDU. Dispatch
  * happens at pump (transport->write is an entry-point effect), never at
  * the request call */
+#if MB_CONF_PROTO_RTU
 TEST master_request_happy_path(void) {
   mfix_t f;
   mfix_init(&f);
@@ -256,10 +279,12 @@ TEST master_request_happy_path(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:123-125 — DROP_STALE: a newer request supersedes the
  * QUEUED one (settled MB_ERR_DROPPED at the next pump); the in-flight
  * request is never pruned */
+#if MB_CONF_PROTO_RTU
 TEST master_drop_stale_prunes_queued(void) {
   mfix_t f;
   mfix_init(&f);
@@ -297,9 +322,11 @@ TEST master_drop_stale_prunes_queued(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:126 + master.h:57 — FIFO: a bounded queue; a request
  * arriving with a full queue is rejected outright (NULL, never settles) */
+#if MB_CONF_PROTO_RTU
 TEST master_fifo_full_rejects(void) {
   mfix_t f;
   mfix_init(&f);
@@ -334,10 +361,12 @@ TEST master_fifo_full_rejects(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:127-128 — DEDUPLICATE: a queued request with the same
  * ADU fingerprint as a newer one settles MB_ERR_DROPPED; a differing one
  * stays queued */
+#if MB_CONF_PROTO_RTU
 TEST master_dedup_prunes_same_fingerprint(void) {
   mfix_t f;
   mfix_init(&f);
@@ -374,10 +403,12 @@ TEST master_dedup_prunes_same_fingerprint(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h mb_master_cancel — a cancelled request settles
  * MB_ERR_CANCELLED; settlement is deferred to the next entry point (base.h
  * core contract 1). Works for queued and in-flight requests */
+#if MB_CONF_PROTO_RTU
 TEST master_cancel_queued_and_inflight(void) {
   mfix_t f;
   mfix_init(&f);
@@ -416,6 +447,7 @@ TEST master_cancel_queued_and_inflight(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* Chained-polling fixture: the callback submits the next request. */
 typedef struct {
@@ -423,6 +455,7 @@ typedef struct {
   resp_rec_t* next;
 } chain_ctx_t;
 
+#if MB_CONF_PROTO_RTU
 static void chain_cb(mb_master_t* m, mb_master_req_t* req, mb_err_t err,
                      const mb_response_t* resp, void* user) {
   chain_ctx_t* c = (chain_ctx_t*)user;
@@ -433,9 +466,11 @@ static void chain_cb(mb_master_t* m, mb_master_req_t* req, mb_err_t err,
     c->next = NULL;
   }
 }
+#endif
 
 /* contract: base.h core contract 6 — a request submitted from inside a
  * settlement callback is accepted and dispatched normally */
+#if MB_CONF_PROTO_RTU
 TEST master_submit_from_callback(void) {
   mfix_t f;
   mfix_init(&f);
@@ -458,9 +493,11 @@ TEST master_submit_from_callback(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h tx_done — a failed transport->write settles the
  * request with MB_ERR_TRANSPORT */
+#if MB_CONF_PROTO_RTU
 TEST master_write_failure_settles_transport(void) {
   mfix_t f;
   mfix_init(&f);
@@ -480,11 +517,13 @@ TEST master_write_failure_settles_transport(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* ================= slice 1.8 — three-tier timeouts ================= */
 
 /* contract: master.h:59-64 — response_timeout is the first-byte deadline,
  * armed at dispatch; expiry settles MB_ERR_TIMEOUT exactly once */
+#if MB_CONF_PROTO_RTU
 TEST master_response_timeout_fires(void) {
   mfix_t f;
   mfix_init(&f);
@@ -509,10 +548,12 @@ TEST master_response_timeout_fires(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:59-64 — once any response byte is observed the
  * first-byte deadline stops applying and total_timeout covers the
  * remainder */
+#if MB_CONF_PROTO_RTU
 TEST master_first_byte_stops_response_timer(void) {
   mfix_t f;
   mfix_init(&f);
@@ -541,9 +582,11 @@ TEST master_first_byte_stops_response_timer(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:114-123 — per-request overrides replace the master
  * defaults; MB_TIMEOUT_INFINITE disables that timer */
+#if MB_CONF_PROTO_RTU
 TEST master_per_request_timeout_override(void) {
   mfix_t f;
   mfix_init(&f);
@@ -566,9 +609,11 @@ TEST master_per_request_timeout_override(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:114-123 — MB_TIMEOUT_INFINITE on the response timer
  * leaves the total cap as the only bound */
+#if MB_CONF_PROTO_RTU
 TEST master_infinite_response_timeout(void) {
   mfix_t f;
   mfix_init(&f);
@@ -593,9 +638,11 @@ TEST master_infinite_response_timeout(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:60-64 — both timeouts are armed at DISPATCH, not at
  * submission: a queued request's clock starts when it hits the wire */
+#if MB_CONF_PROTO_RTU
 TEST master_timeouts_armed_at_dispatch_not_submit(void) {
   mfix_t f;
   mfix_init(&f);
@@ -625,11 +672,13 @@ TEST master_timeouts_armed_at_dispatch_not_submit(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* ================= slice 1.9 — broadcast semantics ================= */
 
 /* contract: master.h:134-141 — a broadcast (unit 0) request never awaits a
  * frame: it settles MB_OK at mb_master_tx_done() */
+#if MB_CONF_PROTO_RTU
 TEST master_broadcast_settles_at_tx_done(void) {
   mfix_t f;
   mfix_init(&f);
@@ -655,10 +704,12 @@ TEST master_broadcast_settles_at_tx_done(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h mb_master_tx_done — timeouts are response deadlines
  * and do not apply to transmission: a broadcast whose tx_done never comes
  * stays pending (no timer is armed); mb_master_reset() recovers it */
+#if MB_CONF_PROTO_RTU
 TEST master_broadcast_waits_for_tx_done_no_timeout(void) {
   mfix_t f;
   mfix_init(&f);
@@ -683,9 +734,11 @@ TEST master_broadcast_waits_for_tx_done_no_timeout(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:134-141 — a failed transport->write settles the
  * broadcast with MB_ERR_TRANSPORT instead */
+#if MB_CONF_PROTO_RTU
 TEST master_broadcast_write_failure(void) {
   mfix_t f;
   mfix_init(&f);
@@ -706,9 +759,11 @@ TEST master_broadcast_write_failure(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h — a broadcast never matches a response frame (stray
  * bytes after a broadcast are not its answer) */
+#if MB_CONF_PROTO_RTU
 TEST master_broadcast_ignores_stray_response(void) {
   mfix_t f;
   mfix_init(&f);
@@ -734,6 +789,7 @@ TEST master_broadcast_ignores_stray_response(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* ================= slice 1.10 — frame error kills in-flight =================
  */
@@ -741,6 +797,7 @@ TEST master_broadcast_ignores_stray_response(void) {
 /* contract: master.h on_frame_error — a framing failure settles ALL
  * in-flight requests with MB_ERR_TRANSPORT; queued requests are unaffected
  * and keep draining */
+#if MB_CONF_PROTO_RTU
 TEST master_frame_error_kills_inflight_queue_continues(void) {
   mfix_t f;
   mfix_init(&f);
@@ -774,6 +831,7 @@ TEST master_frame_error_kills_inflight_queue_continues(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 #if MB_CONF_DIAG
 /* Diag recording fixture. */
@@ -787,12 +845,15 @@ typedef struct {
   size_t rx_len;
 } diag_rec_t;
 
+#if MB_CONF_PROTO_RTU
 static void diag_on_frame(mb_master_t* m, const mb_response_t* resp,
                           void* user) {
   (void)m;
   (void)resp;
   ((diag_rec_t*)user)->on_frame++;
 }
+#endif
+#if MB_CONF_PROTO_RTU
 static void diag_on_frame_error(mb_master_t* m, mb_frame_err_t err,
                                 const uint8_t* data, size_t len, void* user) {
   (void)m;
@@ -802,6 +863,8 @@ static void diag_on_frame_error(mb_master_t* m, mb_frame_err_t err,
   d->on_frame_error++;
   d->last_err = err;
 }
+#endif
+#if MB_CONF_PROTO_RTU
 static void diag_on_tx(mb_master_t* m, const uint8_t* frame, size_t len,
                        void* user) {
   (void)m;
@@ -810,6 +873,8 @@ static void diag_on_tx(mb_master_t* m, const uint8_t* frame, size_t len,
   d->on_tx++;
   d->tx_len = len;
 }
+#endif
+#if MB_CONF_PROTO_RTU
 static void diag_on_rx(mb_master_t* m, const uint8_t* data, size_t len,
                        void* user) {
   (void)m;
@@ -818,9 +883,11 @@ static void diag_on_rx(mb_master_t* m, const uint8_t* data, size_t len,
   d->on_rx++;
   d->rx_len = len;
 }
+#endif
 
 /* contract: master.h:23-39 — the diag callbacks observe the wire: on_tx,
  * on_rx, on_frame, on_frame_error */
+#if MB_CONF_PROTO_RTU
 TEST master_diag_callbacks_observe_the_wire(void) {
   mfix_t f;
   mfix_init(&f);
@@ -866,9 +933,11 @@ TEST master_diag_callbacks_observe_the_wire(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h set_diag — NULL detaches; attaching/detaching at
  * runtime takes effect immediately */
+#if MB_CONF_PROTO_RTU
 TEST master_diag_detach_stops_events(void) {
   mfix_t f;
   mfix_init(&f);
@@ -899,24 +968,30 @@ TEST master_diag_detach_stops_events(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 #endif /* MB_CONF_DIAG */
 
 /* ================= slice 1.11 — access hooks ================= */
 
+#if MB_CONF_PROTO_RTU
 static uint8_t deny_unit_5(void* ctx, uint8_t unit) {
   (void)ctx;
   return unit == 5u ? 0x02u : 0u; /* coded denial for unit 5 */
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 static uint8_t deny_unit_5_silent(void* ctx, uint8_t unit) {
   (void)ctx;
   return unit == 5u ? MB_CHECK_DENY_SILENT : 0u;
 }
+#endif
 
 /* contract: base.h:142-145 — a coded check_unit denial settles the request
  * with MB_ERR_DENIED at the next pump, carrying the code in
  * resp->exception_code; the request never hits the wire */
+#if MB_CONF_PROTO_RTU
 TEST master_check_unit_coded_denial(void) {
   mfix_t f;
   mfix_init(&f);
@@ -946,9 +1021,11 @@ TEST master_check_unit_coded_denial(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:48-51 — a silent denial (MB_CHECK_DENY_SILENT) settles
  * MB_ERR_DENIED with resp == NULL */
+#if MB_CONF_PROTO_RTU
 TEST master_check_unit_silent_denial(void) {
   mfix_t f;
   mfix_init(&f);
@@ -967,6 +1044,7 @@ TEST master_check_unit_silent_denial(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* check_addr recording + denying fixture */
 typedef struct {
@@ -978,6 +1056,7 @@ typedef struct {
   uint8_t verdict; /* returned for every call */
 } addr_gate_t;
 
+#if MB_CONF_PROTO_RTU
 static uint8_t addr_gate(void* ctx, uint8_t unit, mb_table_t table,
                          uint16_t start, uint16_t end) {
   addr_gate_t* g = (addr_gate_t*)ctx;
@@ -988,9 +1067,11 @@ static uint8_t addr_gate(void* ctx, uint8_t unit, mb_table_t table,
   g->end = end;
   return g->verdict;
 }
+#endif
 
 /* contract: base.h:165-168 — check_addr is invoked once per touched
  * address range, [start, end] inclusive */
+#if MB_CONF_PROTO_RTU
 TEST master_check_addr_receives_touched_range(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1019,9 +1100,11 @@ TEST master_check_addr_receives_touched_range(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:142-145 — check_addr denial behaves like check_unit:
  * MB_ERR_DENIED at the next pump, nothing on the wire */
+#if MB_CONF_PROTO_RTU
 TEST master_check_addr_denial(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1044,6 +1127,7 @@ TEST master_check_addr_denial(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* check_runtime recording fixture */
 typedef struct {
@@ -1053,6 +1137,7 @@ typedef struct {
   uint8_t verdict;
 } runtime_gate_t;
 
+#if MB_CONF_PROTO_RTU
 static uint8_t runtime_gate(void* ctx, uint8_t unit, uint8_t fc,
                             const uint8_t* pdu, size_t len) {
   (void)pdu;
@@ -1063,9 +1148,11 @@ static uint8_t runtime_gate(void* ctx, uint8_t unit, uint8_t fc,
   g->fc = fc;
   return g->verdict;
 }
+#endif
 
 /* contract: base.h:146-147 — check_runtime runs after the queue drains,
  * right before wire I/O (NOT at submit); a denial settles MB_ERR_DENIED */
+#if MB_CONF_PROTO_RTU
 TEST master_check_runtime_runs_at_dispatch(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1111,8 +1198,10 @@ TEST master_check_runtime_runs_at_dispatch(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h set_check_* — NULL detaches the gate */
+#if MB_CONF_PROTO_RTU
 TEST master_hooks_detach_with_null(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1130,12 +1219,14 @@ TEST master_hooks_detach_with_null(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* ================= slice 1.12 — destroy / reset ================= */
 
 /* contract: master.h destroy — synchronously settles every queued and
  * in-flight request with MB_ERR_CANCELLED; those are the last callbacks
  * the instance fires */
+#if MB_CONF_PROTO_RTU
 TEST master_destroy_settles_all_cancelled(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1163,10 +1254,12 @@ TEST master_destroy_settles_all_cancelled(void) {
   ASSERT_EQ(MB_ERR_CANCELLED, rc.err);
   PASS();
 }
+#endif
 
 /* contract: master.h reset — flushes framing state and settles every
  * pending request (queued and in-flight) with MB_ERR_TRANSPORT; hooks,
  * diag and registrations are retained, and the instance keeps working */
+#if MB_CONF_PROTO_RTU
 TEST master_reset_settles_transport_and_recovers(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1206,8 +1299,10 @@ TEST master_reset_settles_transport_and_recovers(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h reset — hooks are retained across reset */
+#if MB_CONF_PROTO_RTU
 TEST master_reset_retains_hooks(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1231,6 +1326,7 @@ TEST master_reset_retains_hooks(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* ================= slice 1.13 — response validation ================= */
 
@@ -1247,6 +1343,7 @@ TEST master_reset_retains_hooks(void) {
  * V1.1b3 (the vectors below are the spec's own examples where they exist:
  * §6.11 FC15, §6.12 FC16, §6.16 FC22, §6.17 FC23, §6.8 FC8) and a matching
  * response settles MB_OK */
+#if MB_CONF_PROTO_RTU
 TEST master_request_wire_formats(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1389,6 +1486,7 @@ TEST master_request_wire_formats(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* One create + request + pump per case; the caller feeds the response.
  * A macro: greatest assertions only expand inside a TEST body. */
@@ -1411,6 +1509,7 @@ typedef struct {
 
 /* contract: master.h settlement semantics — an exception frame (fc|0x80)
  * settles MB_ERR_EXCEPTION with resp->exception_code */
+#if MB_CONF_PROTO_RTU
 TEST master_exception_response_settles_exception(void) {
   vcase_t v = {0};
   VCASE_OPEN(&v);
@@ -1423,8 +1522,10 @@ TEST master_exception_response_settles_exception(void) {
   mb_master_destroy(v.m);
   PASS();
 }
+#endif
 
 /* contract: master.h settlement — a unit mismatch settles MB_ERR_TRANSPORT */
+#if MB_CONF_PROTO_RTU
 TEST master_unit_mismatch_settles_transport(void) {
   vcase_t v = {0};
   VCASE_OPEN(&v);
@@ -1436,8 +1537,10 @@ TEST master_unit_mismatch_settles_transport(void) {
   mb_master_destroy(v.m);
   PASS();
 }
+#endif
 
 /* contract: master.h settlement — an fc mismatch settles MB_ERR_TRANSPORT */
+#if MB_CONF_PROTO_RTU
 TEST master_fc_mismatch_settles_transport(void) {
   vcase_t v = {0};
   VCASE_OPEN(&v);
@@ -1449,9 +1552,11 @@ TEST master_fc_mismatch_settles_transport(void) {
   mb_master_destroy(v.m);
   PASS();
 }
+#endif
 
 /* contract: master.h settlement — a byte-count/length failure on a read
  * response settles MB_ERR_TRANSPORT (njs validateByteCountResponse) */
+#if MB_CONF_PROTO_RTU
 TEST master_bytecount_mismatch_settles_transport(void) {
   vcase_t v = {0};
   VCASE_OPEN(&v);
@@ -1465,9 +1570,11 @@ TEST master_bytecount_mismatch_settles_transport(void) {
   mb_master_destroy(v.m);
   PASS();
 }
+#endif
 
 /* contract: master.h settlement — a bad echo on FC 6 settles
  * MB_ERR_TRANSPORT (njs validateEchoResponse) */
+#if MB_CONF_PROTO_RTU
 TEST master_echo_mismatch_settles_transport(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1487,6 +1594,7 @@ TEST master_echo_mismatch_settles_transport(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* FC 17/FC 43 negative consistency checks (length wrap, MEI echo) are
  * undeliverable on RTU: the frame-length prediction keys on exactly those
@@ -1495,6 +1603,7 @@ TEST master_echo_mismatch_settles_transport(void) {
 
 /* contract: master.h settlement — a frame with no in-flight request is
  * silently discarded (no crash, no callback, no state change) */
+#if MB_CONF_PROTO_RTU
 TEST master_unsolicited_frame_silently_discarded(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1509,11 +1618,13 @@ TEST master_unsolicited_frame_silently_discarded(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* ================= slice 1.14 — custom function codes ================= */
 
 /* Variable-length custom FC: total frame length 6 once >= 4 bytes are in
  * (the njs determineFrameLength shape) */
+#if MB_CONF_PROTO_RTU
 static int custom_66_frame_len(uint8_t fc, const uint8_t* buf, size_t len,
                                void* user) {
   (void)fc;
@@ -1521,8 +1632,10 @@ static int custom_66_frame_len(uint8_t fc, const uint8_t* buf, size_t len,
   (void)user;
   return len >= 6u ? 6 : 0;
 }
+#endif
 
 /* Fingerprint hook that ignores the payload: same (unit, fc) dedups */
+#if MB_CONF_PROTO_RTU
 static uint32_t custom_65_fp(uint8_t unit, uint8_t fc, const uint8_t* pdu,
                              size_t pdu_len, void* user) {
   (void)pdu;
@@ -1530,9 +1643,11 @@ static uint32_t custom_65_fp(uint8_t unit, uint8_t fc, const uint8_t* pdu,
   (void)user;
   return (uint32_t)((unit << 8) | fc);
 }
+#endif
 
 /* contract: master.h:237-257 — a registered custom FC frames its responses
  * (RTU prediction) and settles like a standard FC */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_fixed_length_roundtrip(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1569,9 +1684,11 @@ TEST master_custom_fc_fixed_length_roundtrip(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:244-249 — variable-length custom FC (resp_len -1)
  * frames via the frame_len hook */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_variable_length_uses_hook(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1609,9 +1726,11 @@ TEST master_custom_fc_variable_length_uses_hook(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:244-249 — on RTU a variable-length FC without a
  * frame_len hook fails registration with MB_ERR_INVALID */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_rtu_variable_requires_frame_len(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1632,9 +1751,11 @@ TEST master_custom_fc_rtu_variable_requires_frame_len(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:239-241 — the fingerprint hook lets a custom FC
  * participate in MB_QUEUE_DEDUPLICATE; NULL = never deduplicated */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_fingerprint_drives_dedup(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1672,10 +1793,12 @@ TEST master_custom_fc_fingerprint_drives_dedup(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h:240-244 — a custom FC without a fingerprint hook
  * dedups on byte identity (matching njs): two byte-identical queued
  * requests collapse, the older one settles MB_ERR_DROPPED */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_without_hook_dedups_identical(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1712,10 +1835,12 @@ TEST master_custom_fc_without_hook_dedups_identical(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h register/unregister + the njs 'Unsupported function
  * code' rejection — an unregistered custom FC is rejected (NULL); after
  * unregister the FC reverts to rejected; re-registering restores it */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_unregister_reverts_framing(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1755,11 +1880,13 @@ TEST master_custom_fc_unregister_reverts_framing(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: master.h — the custom-FC registry holds MB_CONF_CUSTOM_FC_MAX
  * distinct FCs (default 8, mb_config.h); once full, registering a NEW FC
  * fails with MB_ERR_NO_MEMORY without side effects, while updating an
  * already-registered FC still returns MB_OK; unregistering frees a slot */
+#if MB_CONF_PROTO_RTU
 TEST master_custom_fc_registry_full(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1797,13 +1924,17 @@ TEST master_custom_fc_registry_full(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 /* contract: base.h:142-144 + njs gate order (checkUnit -> unsupported-FC ->
  * checkAddress) — a denied request short-circuits everything downstream:
  * the fingerprint hook (user code) never runs for it, and a denied +
  * unregistered request still settles DENIED (the gate wins over the
  * rejection) */
+#if MB_CONF_PROTO_RTU
 static unsigned fp_hook_calls;
+#endif
+#if MB_CONF_PROTO_RTU
 static uint32_t counting_fp(uint8_t unit, uint8_t fc, const uint8_t* pdu,
                             size_t pdu_len, void* user) {
   (void)pdu;
@@ -1812,7 +1943,9 @@ static uint32_t counting_fp(uint8_t unit, uint8_t fc, const uint8_t* pdu,
   fp_hook_calls++;
   return (uint32_t)((unit << 8) | fc);
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 TEST master_denied_request_skips_fingerprint_hook(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1851,7 +1984,9 @@ TEST master_denied_request_skips_fingerprint_hook(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
+#if MB_CONF_PROTO_RTU
 TEST master_denied_beats_unregistered_fc(void) {
   mfix_t f;
   mfix_init(&f);
@@ -1877,6 +2012,7 @@ TEST master_denied_beats_unregistered_fc(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 #if MB_CONF_PROTO_TCP
 /* ================= slice 2.2 — TCP master (non-concurrent) =================
@@ -2306,6 +2442,7 @@ TEST master_ascii_broadcast_settles_at_tx_done(void) {
 #endif /* MB_CONF_PROTO_ASCII */
 
 SUITE(master_suite) {
+#if MB_CONF_PROTO_RTU
   RUN_TEST(master_create_minimal_ok);
   RUN_TEST(master_create_rejects_missing_required_fields);
   RUN_TEST(master_create_validates_rtu_timing_relation);
@@ -2329,10 +2466,12 @@ SUITE(master_suite) {
   RUN_TEST(master_broadcast_write_failure);
   RUN_TEST(master_broadcast_ignores_stray_response);
   RUN_TEST(master_frame_error_kills_inflight_queue_continues);
-#if MB_CONF_DIAG
+#endif
+#if MB_CONF_PROTO_RTU && MB_CONF_DIAG
   RUN_TEST(master_diag_callbacks_observe_the_wire);
   RUN_TEST(master_diag_detach_stops_events);
 #endif
+#if MB_CONF_PROTO_RTU
   RUN_TEST(master_check_unit_coded_denial);
   RUN_TEST(master_check_unit_silent_denial);
   RUN_TEST(master_check_addr_receives_touched_range);
@@ -2358,6 +2497,7 @@ SUITE(master_suite) {
   RUN_TEST(master_custom_fc_registry_full);
   RUN_TEST(master_denied_request_skips_fingerprint_hook);
   RUN_TEST(master_denied_beats_unregistered_fc);
+#endif
 #if MB_CONF_PROTO_TCP
   RUN_TEST(master_tcp_happy_path);
   RUN_TEST(master_tcp_tid_seeds_and_increments);
@@ -2376,3 +2516,7 @@ SUITE(master_suite) {
   RUN_TEST(master_ascii_broadcast_settles_at_tx_done);
 #endif
 }
+
+#else
+SUITE(master_suite) {}
+#endif /* MB_CONF_MASTER */

@@ -31,6 +31,7 @@
 #include "greatest.h"
 #include "testkit.h"
 
+#if MB_CONF_MASTER
 TEST master_create_rejects_opts_without_required_fields(void) {
   mb_master_opts_t opts;
   mb_master_opts_init(&opts);
@@ -41,7 +42,9 @@ TEST master_create_rejects_opts_without_required_fields(void) {
   ASSERT(m == NULL);
   PASS();
 }
+#endif
 
+#if MB_CONF_SLAVE
 TEST slave_create_rejects_opts_without_required_fields(void) {
   mb_slave_opts_t opts;
   mb_slave_opts_init(&opts);
@@ -50,6 +53,7 @@ TEST slave_create_rejects_opts_without_required_fields(void) {
   ASSERT(s == NULL);
   PASS();
 }
+#endif
 
 TEST sizeof_query_is_callable_before_create(void) {
   mb_master_opts_t mopts;
@@ -64,6 +68,7 @@ TEST sizeof_query_is_callable_before_create(void) {
 
 /* ---- Performance smoke ---- */
 
+#if MB_CONF_PROTO_RTU || MB_CONF_MASTER
 static mb_time_us smoke_clock(void* ctx) {
   (void)ctx;
   return 0u; /* a fixed clock: no timers are exercised here */
@@ -75,10 +80,11 @@ static mb_err_t sink_write(void* ctx, const uint8_t* frame, size_t len) {
   (void)len;
   return MB_OK;
 }
+#endif
 
 /* ---- Performance smoke (slave side; compiled out when the slave feature
  * switch is off) ---- */
-#if MB_CONF_SLAVE
+#if MB_CONF_SLAVE && MB_CONF_PROTO_RTU
 
 static void echo_read_holding(void* ctx, mb_slave_req_t* req, uint16_t addr,
                               uint16_t count) {
@@ -126,20 +132,27 @@ TEST perf_rtu_slave_parse_throughput(void) {
   mb_slave_destroy(s);
   PASS();
 }
-#endif /* MB_CONF_SLAVE */
+#endif /* MB_CONF_SLAVE && MB_CONF_PROTO_RTU */
 
 /* ---- Static allocation demo ---- */
 
 /* Demo: a fully static instance — the caller provisions the arena with
  * mb_master_sizeof(), and an undersized arena fails cleanly with
  * MB_ERR_NO_MEMORY and no side effects (base.h core contract 4). */
+#if MB_CONF_MASTER
 TEST arena_static_allocation_demo(void) {
   static TK_ALIGNAS(TK_MAX_ALIGN) uint8_t arena[32768];
 
   mb_master_opts_t o;
   mb_master_opts_init(&o);
   o.transport.write = sink_write;
+#if MB_CONF_PROTO_RTU
   o.proto = MB_PROTO_RTU;
+#elif MB_CONF_PROTO_TCP
+  o.proto = MB_PROTO_TCP;
+#else
+  o.proto = MB_PROTO_ASCII;
+#endif
   o.clock = smoke_clock;
 
   const size_t need = mb_master_sizeof(&o);
@@ -164,15 +177,22 @@ TEST arena_static_allocation_demo(void) {
   mb_master_destroy(m);
   PASS();
 }
+#endif
 
 SUITE(smoke_suite) {
+#if MB_CONF_MASTER
   RUN_TEST(master_create_rejects_opts_without_required_fields);
-  RUN_TEST(slave_create_rejects_opts_without_required_fields);
-  RUN_TEST(sizeof_query_is_callable_before_create);
+#endif
 #if MB_CONF_SLAVE
+  RUN_TEST(slave_create_rejects_opts_without_required_fields);
+#endif
+  RUN_TEST(sizeof_query_is_callable_before_create);
+#if MB_CONF_SLAVE && MB_CONF_PROTO_RTU
   RUN_TEST(perf_rtu_slave_parse_throughput);
 #endif
+#if MB_CONF_MASTER
   RUN_TEST(arena_static_allocation_demo);
+#endif
 }
 
 GREATEST_MAIN_DEFS(); /* expands to globals greatest needs */  // NOLINT

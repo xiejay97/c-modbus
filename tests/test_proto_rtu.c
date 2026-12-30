@@ -99,6 +99,7 @@ static void rtu_fix_init(rtu_fix_t* f, mbi_role_t role,
 /* contract: njs rtu-protocol-layer.test.ts "should encode a frame with a
  * valid CRC" — frame = unit + FC + PDU + CRC16 little-endian (V1.1b3
  * §2.5.1.2); the known vector below pins the exact wire bytes */
+#if MB_CONF_MASTER
 TEST rtu_encode_known_vector(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -114,9 +115,11 @@ TEST rtu_encode_known_vector(void) {
   ASSERT_MEM_EQ(expected, out, sizeof expected);
   PASS();
 }
+#endif
 
 /* contract: njs rtu-protocol-layer.ts encode — "transaction: Ignored by
  * RTU; present only for signature compatibility" */
+#if MB_CONF_MASTER
 TEST rtu_encode_ignores_transaction_id(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -133,9 +136,11 @@ TEST rtu_encode_ignores_transaction_id(void) {
   ASSERT_MEM_EQ(a, b, na);
   PASS();
 }
+#endif
 
 /* contract: V1.1b3 §6.17 — a parameterless request (FC 17) encodes as
  * unit + FC + CRC */
+#if MB_CONF_MASTER
 TEST rtu_encode_empty_pdu(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -148,10 +153,12 @@ TEST rtu_encode_empty_pdu(void) {
   ASSERT_MEM_EQ(expected, out, sizeof expected);
   PASS();
 }
+#endif
 
 /* contract: njs rtu-protocol-layer.test.ts "should use the large-payload
  * encode path" — payloads beyond the small-copy path encode identically
  * (the whole frame validates to CRC residue 0) */
+#if MB_CONF_MASTER
 TEST rtu_encode_large_pdu(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -172,9 +179,11 @@ TEST rtu_encode_large_pdu(void) {
   ASSERT_EQ(0u, mbi_crc16(out, n));
   PASS();
 }
+#endif
 
 /* contract: internal/proto.h — encode returns 0 when the output buffer is
  * too small or the PDU exceeds the protocol maximum (253) */
+#if MB_CONF_MASTER
 TEST rtu_encode_rejects_overflow(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -189,6 +198,7 @@ TEST rtu_encode_rejects_overflow(void) {
                                       MB_FC_READ_HOLDING, out, 254u, 0u));
   PASS();
 }
+#endif
 
 /* contract: internal/proto.h — the vtable publishes the RTU max frame
  * length (unit 1 + PDU 253 + CRC 2 = 256, njs MAX_FRAME_LENGTH) */
@@ -200,12 +210,15 @@ TEST rtu_vtable_publishes_max_frame_len(void) {
 /* ================= slice 1.2 — decode ================= */
 
 /* Master-role response fixture: 01 03 04 12 34 56 78 81 07 (CRC-valid). */
+#if MB_CONF_MASTER
 static const uint8_t resp_frame[] = {0x01, 0x03, 0x04, 0x12, 0x34,
                                      0x56, 0x78, 0x81, 0x07};
+#endif
 
 /* contract: njs "should parse a complete response frame via the fast path
  * (MASTER)" — a complete frame in one chunk fires on_frame once with the
  * PDU stripped of unit/FC/CRC */
+#if MB_CONF_MASTER
 TEST rtu_decode_complete_response_frame(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -221,10 +234,12 @@ TEST rtu_decode_complete_response_frame(void) {
   ASSERT_EQ(0u, f.n_errors);
   PASS();
 }
+#endif
 
 /* contract: njs "should reassemble a response frame split across multiple
  * data chunks" — trailing bytes stay in the residual buffer until the
  * frame completes */
+#if MB_CONF_MASTER
 TEST rtu_decode_reassembles_split_chunks(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -236,9 +251,11 @@ TEST rtu_decode_reassembles_split_chunks(void) {
   ASSERT_EQ(0x03, f.frames[0].fc);
   PASS();
 }
+#endif
 
 /* contract: njs "should parse an exception response" — exception frames
  * (fc | 0x80) are fixed-length 5 on the master side */
+#if MB_CONF_MASTER
 TEST rtu_decode_exception_response(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -252,9 +269,11 @@ TEST rtu_decode_exception_response(void) {
   ASSERT_EQ(0x03, f.frames[0].pdu[0]);
   PASS();
 }
+#endif
 
 /* contract: base.h:174-177 — RTU CRC mismatches are dropped silently (the
  * CRC confirms frame boundaries): no frame, no error event */
+#if MB_CONF_MASTER
 TEST rtu_decode_bad_crc_dropped_silently(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -267,10 +286,12 @@ TEST rtu_decode_bad_crc_dropped_silently(void) {
   ASSERT_EQ(0u, f.n_errors);
   PASS();
 }
+#endif
 
 /* contract: njs rtu-protocol-layer.ts resync tests ("should skip leading
  * garbage bytes and parse the following frame") — the sliding window walks
  * past undecodable bytes */
+#if MB_CONF_MASTER
 TEST rtu_decode_skips_garbage_prefix(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -283,9 +304,11 @@ TEST rtu_decode_skips_garbage_prefix(void) {
   ASSERT_EQ(5u, f.frames[0].pdu_len);
   PASS();
 }
+#endif
 
 /* contract: coalesced frames in one chunk each fire on_frame, in wire
  * order (njs parse loop advances by frame length) */
+#if MB_CONF_MASTER
 TEST rtu_decode_coalesced_frames_in_order(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -300,6 +323,7 @@ TEST rtu_decode_coalesced_frames_in_order(void) {
   ASSERT_EQ(0x84, f.frames[1].fc);
   PASS();
 }
+#endif
 
 #if MB_CONF_SLAVE
 /* contract: njs "should parse a complete request frame via the fast path
@@ -359,6 +383,7 @@ TEST rtu_decode_custom_fc_predictor(void) {
 
 /* contract: njs "should clear residual state on flush" — flush() drops a
  * buffered partial frame; decoding resumes cleanly */
+#if MB_CONF_MASTER
 TEST rtu_decode_flush_drops_partial_frame(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL);
@@ -373,16 +398,22 @@ TEST rtu_decode_flush_drops_partial_frame(void) {
   ASSERT_EQ(1u, f.n_frames);
   PASS();
 }
+#endif
 
 /* ================= slices 1.3/1.4 — silence timing ================= */
 
 /* t3.5 = 1000us, t1.5 = 500us; strict per fixture */
+#if MB_CONF_MASTER
 static const mb_rtu_opts_t timing = {1000u, 500u, 0u};
+#endif
+#if MB_CONF_MASTER
 static const mb_rtu_opts_t timing_strict = {1000u, 500u, 1u};
+#endif
 
 /* contract: njs "should emit a framing error after t3.5 silence on
  * incomplete data" — a gap > t3.5 before the next chunk drops the partial
  * frame with MB_FRAME_ERR_T35_TIMEOUT, and the new chunk is parsed fresh */
+#if MB_CONF_MASTER
 TEST rtu_t35_gap_drops_partial_and_reports(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, &timing);
@@ -396,10 +427,12 @@ TEST rtu_t35_gap_drops_partial_and_reports(void) {
   ASSERT_EQ(1u, f.n_frames);      /* the fresh chunk parsed standalone */
   PASS();
 }
+#endif
 
 /* contract: njs rtu-protocol-layer.ts — the t3.5 deadline is armed only
  * while a partial frame is buffered, and expiring it drops the partial
  * (MB_FRAME_ERR_T35_TIMEOUT) */
+#if MB_CONF_MASTER
 TEST rtu_expire_fires_t35_only_when_due(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, &timing);
@@ -419,10 +452,12 @@ TEST rtu_expire_fires_t35_only_when_due(void) {
   ASSERT_EQ(MBI_DEADLINE_NONE, f.rtu.base.vt->next_deadline(&f.rtu.base));
   PASS();
 }
+#endif
 
 /* contract: njs "should allow a t1.5 gap and continue parsing when strict
  * timing is disabled" — a gap in (t1.5, t3.5] marks the frame but does not
  * drop it */
+#if MB_CONF_MASTER
 TEST rtu_t15_gap_lenient_still_parses(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, &timing);
@@ -433,11 +468,13 @@ TEST rtu_t15_gap_lenient_still_parses(void) {
   ASSERT_EQ(0u, f.n_errors);
   PASS();
 }
+#endif
 
 /* contract: njs "should emit a t1.5 error in strict timing mode" + the
  * drop logic — a t1.5 gap inside the frame reports
  * MB_FRAME_ERR_T15_TIMEOUT and the frame is discarded even though the CRC
  * is valid (base.h:187-188) */
+#if MB_CONF_MASTER
 TEST rtu_t15_gap_strict_drops_frame(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, &timing_strict);
@@ -449,10 +486,12 @@ TEST rtu_t15_gap_strict_drops_frame(void) {
   ASSERT_EQ(0u, f.n_frames); /* dropped despite valid CRC */
   PASS();
 }
+#endif
 
 /* contract: a completed frame disarms the silence deadline — nothing
  * pending afterwards (njs arms the timer only while residual bytes
  * remain) */
+#if MB_CONF_MASTER
 TEST rtu_deadline_disarmed_after_complete_frame(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, &timing);
@@ -461,8 +500,10 @@ TEST rtu_deadline_disarmed_after_complete_frame(void) {
   ASSERT_EQ(MBI_DEADLINE_NONE, f.rtu.base.vt->next_deadline(&f.rtu.base));
   PASS();
 }
+#endif
 
 /* contract: njs "should clear active t1.5 and t3.5 timers on flush" */
+#if MB_CONF_MASTER
 TEST rtu_flush_disarms_deadline(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, &timing);
@@ -472,10 +513,12 @@ TEST rtu_flush_disarms_deadline(void) {
   ASSERT_EQ(MBI_DEADLINE_NONE, f.rtu.base.vt->next_deadline(&f.rtu.base));
   PASS();
 }
+#endif
 
 /* contract: njs "should handle t3.5 === 0 (timing disabled) and parse
  * immediately" + base.h:99-104 — frame_gap_us == 0 disables all silence
  * timing: no deadline, expire() inert */
+#if MB_CONF_MASTER
 TEST rtu_timing_disabled_when_frame_gap_zero(void) {
   rtu_fix_t f;
   rtu_fix_init(&f, MBI_ROLE_MASTER, NULL); /* zeros = timing off */
@@ -489,26 +532,31 @@ TEST rtu_timing_disabled_when_frame_gap_zero(void) {
   ASSERT_EQ(1u, f.n_frames);
   PASS();
 }
+#endif
 
 SUITE(proto_rtu_suite) {
+#if MB_CONF_MASTER
   RUN_TEST(rtu_encode_known_vector);
   RUN_TEST(rtu_encode_ignores_transaction_id);
   RUN_TEST(rtu_encode_empty_pdu);
   RUN_TEST(rtu_encode_large_pdu);
   RUN_TEST(rtu_encode_rejects_overflow);
+#endif
   RUN_TEST(rtu_vtable_publishes_max_frame_len);
+#if MB_CONF_MASTER
   RUN_TEST(rtu_decode_complete_response_frame);
   RUN_TEST(rtu_decode_reassembles_split_chunks);
   RUN_TEST(rtu_decode_exception_response);
   RUN_TEST(rtu_decode_bad_crc_dropped_silently);
   RUN_TEST(rtu_decode_skips_garbage_prefix);
   RUN_TEST(rtu_decode_coalesced_frames_in_order);
-
+#endif
 #if MB_CONF_SLAVE
   RUN_TEST(rtu_decode_slave_request_fixed_length);
   RUN_TEST(rtu_decode_slave_variable_length_fc16);
   RUN_TEST(rtu_decode_custom_fc_predictor);
 #endif
+#if MB_CONF_MASTER
   RUN_TEST(rtu_decode_flush_drops_partial_frame);
   RUN_TEST(rtu_t35_gap_drops_partial_and_reports);
   RUN_TEST(rtu_expire_fires_t35_only_when_due);
@@ -517,6 +565,7 @@ SUITE(proto_rtu_suite) {
   RUN_TEST(rtu_deadline_disarmed_after_complete_frame);
   RUN_TEST(rtu_flush_disarms_deadline);
   RUN_TEST(rtu_timing_disabled_when_frame_gap_zero);
+#endif
 }
 
 #else
