@@ -1126,6 +1126,25 @@ void mb_master_reset(mb_master_t* m) {
 
 /* ---- Request APIs ---- */
 
+#if !MB_CONF_MASTER
+/* Master disabled (mb_config.h): request entry points stay complete and
+ * linkable, failing synchronously with NULL (no request is queued). */
+static mb_master_req_t* submit(mb_master_t* m, uint8_t unit, uint8_t fc,
+                               const uint8_t* pdu, uint16_t pdu_len,
+                               const mb_req_opts_t* ro, mb_resp_cb cb,
+                               void* user) {
+  (void)m;
+  (void)unit;
+  (void)fc;
+  (void)pdu;
+  (void)pdu_len;
+  (void)ro;
+  (void)cb;
+  (void)user;
+  return NULL;
+}
+#endif
+
 mb_master_req_t* mb_master_read_coils(mb_master_t* m, uint8_t unit,
                                       uint16_t addr, uint16_t count,
                                       const mb_req_opts_t* req_opts,
