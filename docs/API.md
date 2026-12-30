@@ -363,13 +363,21 @@ reused slot (slots carry a generation counter).
 
 ### Units and the store table
 
-One slave hosts multiple units; the core holds a 256-entry store pointer
-table:
+One slave hosts multiple units; the core holds a store pointer table of
+`MB_CONF_UNIT_TABLE_SIZE` slots (default `256`, range `2..256`):
 
 ```c
-mb_slave_add_unit(s, unit /* 1..247 */, &store);  /* MB_ERR_INVALID outside 1..247 */
+mb_slave_add_unit(s, unit /* 1..247 */, &store);  /* MB_ERR_INVALID outside 1..247;
+                                                    MB_ERR_NO_MEMORY if unit >= MB_CONF_UNIT_TABLE_SIZE */
 mb_slave_remove_unit(s, unit);                    /* re-adding replaces the store */
 ```
+
+Slot `0` is unused by unicast (unit `0` is broadcast). With `N` slots the
+registrable unit ids are `1..min(247, N-1)` — e.g. `MB_CONF_UNIT_TABLE_SIZE = 2`
+hosts unit `1` with an 8-byte (32-bit) / 16-byte (64-bit) table instead of
+1024 / 2048 bytes. A unicast to any unit not present in the table (including
+valid unit ids `>= N`) is answered with exception `0x0A`. `mb_slave_remove_unit`
+never writes outside the table for out-of-range ids.
 
 Routing outcomes (before any handler runs):
 
@@ -598,6 +606,7 @@ and `mb_xxx_sizeof()` always reflects the chosen value. Override with `-D`
 | Knob | Default | Range | Meaning |
 |---|---|---|---|
 | `MB_CONF_CUSTOM_FC_MAX` | `8` | `1..256` | max distinct custom FCs registered per master or slave instance. Full registry: registering a new FC fails `MB_ERR_NO_MEMORY` (no side effects), updating an already-registered FC still returns `MB_OK`; `unregister` / `off` frees a slot. |
+| `MB_CONF_UNIT_TABLE_SIZE` | `256` | `2..256` | slave unit store table slot count (`0..N-1`, direct-indexed); registrable unit ids are `1..min(247, N-1)` (e.g. `2` supports unit `1` only). Valid unit ids outside the table fail `mb_slave_add_unit` with `MB_ERR_NO_MEMORY` (no side effects). Cuts the fixed unit table RAM (`N * sizeof(pointer)`), reflected in `mb_slave_sizeof()`. |
 
 `MB_CONF_CUSTOM_FC_MAX = 0` or values above `256` fail at compile time with
 `#error` (not registering any custom FC already costs nothing at runtime;
@@ -619,7 +628,7 @@ FC is one byte so at most 256 distinct values exist).
 | `MB_ERR_INVALID` | bad argument; or reply on an aborted slave req |
 | `MB_ERR_EXCEPTION` | peer returned an exception frame; code in `resp->exception_code` |
 | `MB_ERR_DENIED` | a local access gate rejected the request (master) |
-| `MB_ERR_NO_MEMORY` | caller-provided arena too small at create, or custom-FC registry full at registration (no side effects) |
+| `MB_ERR_NO_MEMORY` | caller-provided arena too small at create, custom-FC registry full, or unit id beyond `MB_CONF_UNIT_TABLE_SIZE` slots at registration (no side effects) |
 
 ### Modbus exception codes (`mb_exc_t`)
 

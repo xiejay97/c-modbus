@@ -306,6 +306,55 @@ TEST slave_add_unit_validation_and_replace(void) {
 }
 #endif
 
+/* contract: slave.h — unit store table has MB_CONF_UNIT_TABLE_SIZE slots
+ * (default 256, range 2..256); registrable unit ids are 1..min(247, N-1):
+ * a valid unit id in 1..247 beyond the table fails with MB_ERR_NO_MEMORY
+ * and no side effects, while re-adding a registered unit still replaces
+ * its store; remove_unit on out-of-table ids never touches memory */
+TEST slave_unit_table_capacity_bounds(void) {
+  sfix_t f;
+  sfix_init(&f);
+  mb_slave_opts_t o;
+  sfix_opts(&f, &o);
+#if !MB_CONF_PROTO_RTU
+#if MB_CONF_PROTO_TCP
+  o.proto = MB_PROTO_TCP;
+#else
+  o.proto = MB_PROTO_ASCII;
+#endif
+#endif
+  mb_slave_t* s = NULL;
+  ASSERT_EQ(MB_OK, mb_slave_create(&o, &s));
+
+  const mb_slave_store_t store = {.ctx = NULL,
+                                  .read_holding = store_read_holding};
+  ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 0u, &store));
+  ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 248u, &store));
+  ASSERT_EQ(MB_ERR_INVALID, mb_slave_add_unit(s, 1u, NULL));
+
+  const uint16_t cap_last = (uint16_t)(MB_CONF_UNIT_TABLE_SIZE - 1u);
+  const uint16_t max_u = cap_last < 247u ? cap_last : (uint16_t)247u;
+  for (uint16_t u = 1u; u <= max_u; u++) {
+    ASSERT_EQ(MB_OK, mb_slave_add_unit(s, (uint8_t)u, &store));
+  }
+  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, (uint8_t)max_u, &store)); /* update */
+
+#if MB_CONF_UNIT_TABLE_SIZE < 248
+  const uint8_t outside = (uint8_t)MB_CONF_UNIT_TABLE_SIZE; /* in 2..247 */
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_add_unit(s, outside, &store));
+  mb_slave_remove_unit(s, (uint8_t)max_u);
+  ASSERT_EQ(MB_ERR_NO_MEMORY, mb_slave_add_unit(s, outside, &store));
+  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, (uint8_t)max_u, &store));
+#endif
+
+  mb_slave_remove_unit(s, 0u);
+  mb_slave_remove_unit(s, 248u);
+  mb_slave_remove_unit(s, 255u);
+  ASSERT_EQ(MB_OK, mb_slave_add_unit(s, 1u, &store));
+  mb_slave_destroy(s);
+  PASS();
+}
+
 /* contract: slave.h:87-92 — a unicast request for an unknown unit is
  * answered with exception MB_EXC_GATEWAY_PATH_UNAVAILABLE (0x0A) and
  * reported via on_exception_reply (matching njs _processFrame) */
@@ -1079,6 +1128,7 @@ typedef struct {
 } bc_rec_t;
 
 #if MB_CONF_PROTO_RTU
+#if MB_CONF_UNIT_TABLE_SIZE > 2
 static void bc_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                          uint16_t value) {
   bc_rec_t* r = (bc_rec_t*)ctx;
@@ -1088,6 +1138,7 @@ static void bc_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->req_unit = mb_slave_req_unit(req);
   (void)mb_slave_reply(req, 4u); /* settle cheaply inside the handler */
 }
+#endif
 #endif
 
 /* ---- 4.3.1: queue strategies ---- */
@@ -1287,6 +1338,7 @@ TEST slave_queue_overflow_gets_0x06(void) {
  * returns 0; nothing is ever answered. With no registered units it is a
  * no-op. */
 #if MB_CONF_PROTO_RTU
+#if MB_CONF_UNIT_TABLE_SIZE > 9
 TEST slave_broadcast_fans_out_to_all_units(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1331,10 +1383,12 @@ TEST slave_broadcast_fans_out_to_all_units(void) {
   PASS();
 }
 #endif
+#endif
 
 /* contract: slave.h:165-169 — reply/reply_exception on a broadcast req
  * frees the slot without TX and without on_exception_reply */
 #if MB_CONF_PROTO_RTU
+#if MB_CONF_UNIT_TABLE_SIZE > 2
 TEST slave_broadcast_reply_produces_nothing(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1378,6 +1432,7 @@ TEST slave_broadcast_reply_produces_nothing(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 #endif
 
 /* ---- 4.4: access hooks + audit ---- */
@@ -1541,6 +1596,7 @@ TEST slave_check_addr_range_and_denial(void) {
  * after passing, each unit's reply path runs check_runtime with the REAL
  * unit */
 #if MB_CONF_PROTO_RTU
+#if MB_CONF_UNIT_TABLE_SIZE > 2
 TEST slave_broadcast_gates_once_with_unit0(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1596,6 +1652,7 @@ TEST slave_broadcast_gates_once_with_unit0(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 #endif
 
 /* contract: base.h:147-149 + slave.h:107-115 — check_runtime runs after
@@ -1792,6 +1849,7 @@ TEST slave_write_lock_serializes_overlap(void) {
 /* contract: slave.h:46-51 — non-overlapping writes run in parallel; a
  * different unit is independent; disabling the lock (write_range_lock!=0)
  * runs overlaps in parallel too */
+#if MB_CONF_UNIT_TABLE_SIZE > 2
 TEST slave_write_lock_allows_disjoint(void) {
   sfix_t f;
   sfix_init(&f);
@@ -1835,6 +1893,7 @@ TEST slave_write_lock_allows_disjoint(void) {
   mb_slave_destroy(s2);
   PASS();
 }
+#endif
 
 /* contract: slave.h:50-51 — FC 23 locks its WRITE range only */
 TEST slave_write_lock_fc23_write_range_only(void) {
@@ -2710,6 +2769,7 @@ typedef struct {
 } bca_rec_t;
 
 #if MB_CONF_PROTO_RTU
+#if MB_CONF_UNIT_TABLE_SIZE > 3
 static void bca_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
                           uint16_t value) {
   (void)addr;
@@ -2720,12 +2780,14 @@ static void bca_write_reg(void* ctx, mb_slave_req_t* req, uint16_t addr,
   r->req = req; /* async: settled by the test body */
 }
 #endif
+#endif
 
 /* contract: slave.h:87-100 — a broadcast fan-out survives pool pressure:
  * with asynchronous handlers the fan-out continues as slots free up until
  * every registered unit has been served (non-concurrent pool = 1 req +
  * 1 fanout bookkeeping slot) */
 #if MB_CONF_PROTO_RTU
+#if MB_CONF_UNIT_TABLE_SIZE > 3
 TEST slave_broadcast_fanout_outlives_pool_pressure(void) {
   sfix_t f;
   sfix_init(&f);
@@ -2767,6 +2829,7 @@ TEST slave_broadcast_fanout_outlives_pool_pressure(void) {
   mb_slave_destroy(s);
   PASS();
 }
+#endif
 #endif
 
 /* contract: slave.h:81-85 — reset flushes the framing state: a partial
@@ -2877,7 +2940,7 @@ TEST slave_rtu_silence_deadline_and_frame_error(void) {
 TEST slave_tcp_split_frame_reassembly(void) {
   static const uint8_t req[] = {0x12, 0x34, 0x00, 0x00, 0x00, 0x06,
                                 0x01, 0x03, 0x00, 0x6b, 0x00, 0x03};
-  /* chunk plans: split after the MBAP header (PDU missing), and multi-chunk */
+  /* chunk plans: split after the MBAP header (PDU missing), and byte-by-byte */
   const size_t plan1[] = {7u, 5u};
   const size_t plan2[] = {3u, 4u, 1u, 4u};
 
@@ -2920,7 +2983,8 @@ TEST slave_tcp_split_frame_reassembly(void) {
 #endif
 
 SUITE(slave_suite) {
-#if MB_CONF_PROTO_RTU
+#if (MB_CONF_SLAVE)
+#if (MB_CONF_PROTO_RTU)
   RUN_TEST(slave_create_minimal_ok);
   RUN_TEST(slave_create_rejects_missing_required_fields);
   RUN_TEST(slave_create_validates_rtu_timing_relation);
@@ -2929,15 +2993,17 @@ SUITE(slave_suite) {
   RUN_TEST(slave_sizeof_grows_with_queue_len);
   RUN_TEST(slave_fc3_happy_path);
   RUN_TEST(slave_add_unit_validation_and_replace);
+#endif
+  RUN_TEST(slave_unit_table_capacity_bounds);
+#if (MB_CONF_PROTO_RTU)
   RUN_TEST(slave_unknown_unit_gets_0x0a);
   RUN_TEST(slave_pdu_validation_fires_0x03);
   RUN_TEST(slave_null_handler_gets_0x01_after_shape);
 #endif
-#if MB_CONF_PROTO_TCP
+#if (MB_CONF_PROTO_TCP)
   RUN_TEST(slave_exception_ordering_multi_fault);
-  RUN_TEST(slave_tcp_split_frame_reassembly);
 #endif
-#if MB_CONF_PROTO_RTU
+#if (MB_CONF_PROTO_RTU)
   RUN_TEST(slave_all_fcxdispatch);
   RUN_TEST(slave_resp_buf_exact_caps);
   RUN_TEST(slave_reply_exactly_once);
@@ -2947,17 +3013,25 @@ SUITE(slave_suite) {
   RUN_TEST(slave_fifo_order);
   RUN_TEST(slave_dedup_prunes_same_fingerprint);
   RUN_TEST(slave_queue_overflow_gets_0x06);
+#if (MB_CONF_UNIT_TABLE_SIZE > 9)
   RUN_TEST(slave_broadcast_fans_out_to_all_units);
+#endif
+#if (MB_CONF_UNIT_TABLE_SIZE > 2)
   RUN_TEST(slave_broadcast_reply_produces_nothing);
+#endif
   RUN_TEST(slave_check_unit_coded_and_silent);
   RUN_TEST(slave_check_addr_range_and_denial);
+#if (MB_CONF_UNIT_TABLE_SIZE > 2)
   RUN_TEST(slave_broadcast_gates_once_with_unit0);
+#endif
   RUN_TEST(slave_check_runtime_gates_response);
   RUN_TEST(slave_write_failure_audited);
 #endif
-#if MB_CONF_PROTO_TCP
+#if (MB_CONF_PROTO_TCP)
   RUN_TEST(slave_write_lock_serializes_overlap);
+#if (MB_CONF_UNIT_TABLE_SIZE > 2)
   RUN_TEST(slave_write_lock_allows_disjoint);
+#endif
   RUN_TEST(slave_write_lock_fc23_write_range_only);
   RUN_TEST(slave_sizeof_grows_with_lock_ranges_max);
   RUN_TEST(slave_write_lock_over_limit_ranges_locks_unit);
@@ -2970,29 +3044,35 @@ SUITE(slave_suite) {
   RUN_TEST(slave_fc43_value_length_cap);
   RUN_TEST(slave_fc43_fragmentation);
   RUN_TEST(slave_fc43_cap_too_small);
-#if MB_CONF_PROTO_RTU
+#if (MB_CONF_PROTO_RTU)
   RUN_TEST(slave_custom_fcxregistration_validation);
 #endif
-#if MB_CONF_PROTO_TCP
+#if (MB_CONF_PROTO_TCP)
   RUN_TEST(slave_check_addr_registry_precedence);
   RUN_TEST(slave_custom_fcxdedup_byte_identity_default);
 #endif
-#if MB_CONF_PROTO_RTU
+#if (MB_CONF_PROTO_RTU)
   RUN_TEST(slave_custom_fcxdispatch_rtu);
   RUN_TEST(slave_custom_fc_registry_full);
 #endif
-#if MB_CONF_PROTO_TCP
+#if (MB_CONF_PROTO_TCP)
   RUN_TEST(slave_custom_fcxaddr_ranges_gate);
   RUN_TEST(slave_custom_fcxfingerprint_dedup);
 #endif
   RUN_TEST(slave_three_protocol_matrix);
-#if MB_CONF_PROTO_TCP
+#if (MB_CONF_PROTO_TCP)
   RUN_TEST(slave_concurrent_pool_full_gets_0x06);
 #endif
-#if MB_CONF_PROTO_RTU
+#if (MB_CONF_PROTO_RTU)
+#if (MB_CONF_UNIT_TABLE_SIZE > 3)
   RUN_TEST(slave_broadcast_fanout_outlives_pool_pressure);
+#endif
   RUN_TEST(slave_reset_flushes_framing);
   RUN_TEST(slave_rtu_silence_deadline_and_frame_error);
+#endif
+#if (MB_CONF_PROTO_TCP)
+  RUN_TEST(slave_tcp_split_frame_reassembly);
+#endif
 #endif
 }
 

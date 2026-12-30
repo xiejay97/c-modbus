@@ -61,7 +61,7 @@ target_link_libraries(your_app PRIVATE cmodbus::cmodbus)
 
 Feature switches are compile-time `-D` flags, never API changes: `MB_CONF_MASTER` / `MB_CONF_SLAVE` / `MB_CONF_PROTO_{TCP,RTU,ASCII}` / `MB_CONF_DIAG` / `MB_CONF_CRC_TABLE`; a disabled feature fails at `create` with `MB_ERR_INVALID` and is dropped entirely by `--gc-sections`.
 
-Capacity limits also live in `mb_config.h` (`#ifndef`-overridable) and size internal tables only — opts and the public ABI never change, `mb_xxx_sizeof()` reflects the chosen size: `MB_CONF_CUSTOM_FC_MAX` (default `8`, range `1..256`) caps how many distinct custom FCs one master or slave instance can have registered at once. A full registry rejects a new FC with `MB_ERR_NO_MEMORY` while still accepting updates to already-registered FCs.
+Capacity limits also live in `mb_config.h` (`#ifndef`-overridable) and size internal tables only — opts and the public ABI never change, `mb_xxx_sizeof()` reflects the chosen size: `MB_CONF_CUSTOM_FC_MAX` (default `8`, range `1..256`) caps how many distinct custom FCs one master or slave instance can have registered at once, and `MB_CONF_UNIT_TABLE_SIZE` (default `256`, range `2..256`) sets the slave unit store table slot count (registrable unit ids `1..min(247, N-1)`, shrinking the fixed table from `256` pointers down to `N` pointers). Capacity exhaustion or out-of-table unit registration fails with `MB_ERR_NO_MEMORY` (no side effects).
 
 The only glue your project implements: a transport (`write`, optional `close`) and a monotonic microsecond clock.
 

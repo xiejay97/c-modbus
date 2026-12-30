@@ -82,8 +82,10 @@ static uint8_t filler_fc(size_t ordinal) {
 static mb_proto_t test_proto(void) {
 #if MB_CONF_PROTO_RTU
   return MB_PROTO_RTU;
-#else
+#elif MB_CONF_PROTO_TCP
   return MB_PROTO_TCP;
+#else
+  return MB_PROTO_ASCII;
 #endif
 }
 
@@ -624,17 +626,17 @@ TEST cap_slave_high_slot_dispatch_and_swap(void) {
 #endif
 
 SUITE(custom_fc_capacity_suite) {
-#if MB_CONF_MASTER
+#if (MB_CONF_MASTER)
   RUN_TEST(cap_master_registry_bounds);
-#if MB_CONF_PROTO_RTU
+#endif
+#if (MB_CONF_MASTER && MB_CONF_PROTO_RTU)
   RUN_TEST(cap_master_high_slot_roundtrip_and_swap);
 #endif
-#endif
-#if MB_CONF_SLAVE
+#if (MB_CONF_SLAVE)
   RUN_TEST(cap_slave_registry_bounds);
-#if MB_CONF_PROTO_RTU
-  RUN_TEST(cap_slave_high_slot_dispatch_and_swap);
 #endif
+#if (MB_CONF_SLAVE && MB_CONF_PROTO_RTU)
+  RUN_TEST(cap_slave_high_slot_dispatch_and_swap);
 #endif
 }
 

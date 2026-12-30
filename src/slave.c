@@ -142,7 +142,8 @@ struct mb_slave {
   uint8_t* tx_buf;
   size_t tx_cap;
 
-  const mb_slave_store_t* units[256]; /* unit routing table (slave.h:87) */
+  const mb_slave_store_t*
+      units[MB_CONF_UNIT_TABLE_SIZE]; /* unit routing table */
 
   const mb_slave_diag_cbs_t* diag;
   const mb_slave_audit_cbs_t* audit;
@@ -1054,16 +1055,36 @@ static int dispatch_unit(mb_slave_t* s, const mb_slave_store_t* store,
 /* ---- Broadcast fan-out (slave.h:87-100): one req per registered unit;
  * the fanout slot holds the frame copy and the scan cursor so the fan-out
  * survives asynchronous handlers and pool pressure. ---- */
+/* Highest unit index present in the store table (fan-out scans 1..last);
+ * unit 0 is broadcast and the protocol reserves 248..255 (slave.h). */
+static inline uint16_t unit_fanout_last(void) {
+  const uint16_t cap_last = (uint16_t)(MB_CONF_UNIT_TABLE_SIZE - 1u);
+  return cap_last < 247u ? cap_last : (uint16_t)247u;
+}
+
+/* O(1) store lookup bounded by the store table slot count (unit 0 handled
+ * by caller as broadcast; out-of-table unit ids read as unregistered). */
+static inline const mb_slave_store_t* unit_lookup(const mb_slave_t* s,
+                                                  uint8_t unit) {
+#if MB_CONF_UNIT_TABLE_SIZE < 256
+  if ((uint16_t)unit >= (uint16_t)MB_CONF_UNIT_TABLE_SIZE) {
+    return NULL;
+  }
+#endif
+  return s->units[unit];
+}
+
 /* Returns the number of unit reqs dispatched (0 = paused on pool
  * pressure or finished). */
 static int fanout_step(mb_slave_t* s, mb_slave_req_t* fan) {
   int dispatched = 0;
-  while (fan->fan_next <= 247u) {
+  const uint16_t last_u = unit_fanout_last();
+  while (fan->fan_next <= last_u) {
     uint16_t u = fan->fan_next;
-    while (u <= 247u && s->units[u] == NULL) {
+    while (u <= last_u && s->units[u] == NULL) {
       u++;
     }
-    if (u > 247u) {
+    if (u > last_u) {
       fan->fan_next = u;
       break;
     }
@@ -1088,7 +1109,7 @@ static int fanout_step(mb_slave_t* s, mb_slave_req_t* fan) {
 /* true when the fan-out has no work left (units to probe or reqs to
  * settle) */
 static bool fanout_done(const mb_slave_req_t* fan) {
-  return fan->fan_next > 247u && fan->fan_pending == 0u;
+  return fan->fan_next > unit_fanout_last() && fan->fan_pending == 0u;
 }
 
 /* NULL when the fan-out never started (no slot — a broadcast is never
@@ -1213,7 +1234,7 @@ static void slave_drain(mb_slave_t* s) {
           s->active = 0u;
         }
       } else {
-        const mb_slave_store_t* store = s->units[e->unit];
+        const mb_slave_store_t* store = unit_lookup(s, e->unit);
         if (store == NULL) {
           /* unknown unit: 0x0A (slave.h:87-92) */
           core_exception(s, e->unit, e->fc, MB_EXC_GATEWAY_PATH_UNAVAILABLE,
@@ -1364,9 +1385,14 @@ mb_err_t mb_slave_add_unit(mb_slave_t* s, uint8_t unit,
                            const mb_slave_store_t* store) {
 #if MB_CONF_SLAVE
   if (store == NULL || unit < 1u || unit > 247u) {
-    return MB_ERR_INVALID; /* slave.h:103: unit 1..247 */
+    return MB_ERR_INVALID; /* slave.h: unit 1..247 */
   }
-  /* re-adding replaces the store (slave.h:101-102) */
+#if MB_CONF_UNIT_TABLE_SIZE < 248
+  if ((uint16_t)unit >= (uint16_t)MB_CONF_UNIT_TABLE_SIZE) {
+    return MB_ERR_NO_MEMORY; /* valid unit id beyond store table slots */
+  }
+#endif
+  /* re-adding replaces the store (slave.h) */
   s->units[unit] = store;
   return MB_OK;
 #else
@@ -1379,6 +1405,11 @@ mb_err_t mb_slave_add_unit(mb_slave_t* s, uint8_t unit,
 
 void mb_slave_remove_unit(mb_slave_t* s, uint8_t unit) {
 #if MB_CONF_SLAVE
+#if MB_CONF_UNIT_TABLE_SIZE < 256
+  if ((uint16_t)unit >= (uint16_t)MB_CONF_UNIT_TABLE_SIZE) {
+    return;
+  }
+#endif
   s->units[unit] = NULL;
 #else
   (void)s;
@@ -1826,7 +1857,7 @@ static void slave_on_frame(void* ctx, uint16_t tid, uint8_t unit, uint8_t fc,
     if (unit == 0u) {
       (void)fanout_begin(s, fc, pdu, pdu_len, tid);
     } else {
-      const mb_slave_store_t* store = s->units[unit];
+      const mb_slave_store_t* store = unit_lookup(s, unit);
       if (store == NULL) {
         core_exception(s, unit, fc, MB_EXC_GATEWAY_PATH_UNAVAILABLE, pdu,
                        pdu_len, tid);
